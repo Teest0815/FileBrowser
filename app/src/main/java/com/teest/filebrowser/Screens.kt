@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
@@ -300,7 +301,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
         topBar = {
             Row(Modifier.padding(top = 36.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ state.stack.removeAt(state.stack.lastIndex) }) {
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Zurück")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück")
                 }
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text("In ${if (root == storageRoot) "Speicher" else root.name} suchen") })
