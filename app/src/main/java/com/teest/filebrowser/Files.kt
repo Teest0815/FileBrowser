@@ -1,0 +1,171 @@
+package com.teest.filebrowser
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.webkit.MimeTypeMap
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.log10
+import kotlin.math.pow
+
+val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov", "m4v")
+val AUDIO_EXT = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
+val ARCHIVE_EXT = setOf("zip", "jar")
+val ARCHIVE_ALL_EXT = ARCHIVE_EXT + setOf("rar", "7z", "tar", "gz")
+val TEXT_EXT = setOf(
+    "txt", "md", "log", "json", "xml", "csv", "html", "htm", "css", "js", "ts", "kt", "java",
+    "py", "c", "h", "cpp", "sh", "yml", "yaml", "ini", "conf", "properties", "gradle", "sql", "tsv"
+)
+val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf") + TEXT_EXT
+
+enum class Category(val label: String, val icon: ImageVector, val color: Color, val exts: Set<String>) {
+    Images("Bilder", Icons.Filled.Image, Color(0xFF26A69A), IMAGE_EXT),
+    Videos("Videos", Icons.Filled.Videocam, Color(0xFFEF5350), VIDEO_EXT),
+    Audio("Audio", Icons.Filled.MusicNote, Color(0xFFAB47BC), AUDIO_EXT),
+    Documents("Dokumente", Icons.Filled.Description, Color(0xFF2F6FED), DOC_EXT),
+    Archives("Archive", Icons.Filled.FolderZip, Color(0xFFFFA726), ARCHIVE_ALL_EXT),
+    Apps("Apps", Icons.Filled.Android, Color(0xFF66BB6A), setOf("apk")),
+}
+
+val File.ext: String get() = extension.lowercase()
+
+fun File.iconFor(): ImageVector = when {
+    ext in IMAGE_EXT -> Icons.Filled.Image
+    ext in VIDEO_EXT -> Icons.Filled.Videocam
+    ext in AUDIO_EXT -> Icons.Filled.MusicNote
+    ext == "pdf" -> Icons.Filled.PictureAsPdf
+    ext in ARCHIVE_ALL_EXT -> Icons.Filled.FolderZip
+    ext == "apk" -> Icons.Filled.Android
+    ext in TEXT_EXT -> Icons.Filled.Code
+    ext in DOC_EXT -> Icons.Filled.Description
+    else -> Icons.Filled.InsertDriveFile
+}
+
+fun File.colorFor(): Color = when {
+    ext in IMAGE_EXT -> Category.Images.color
+    ext in VIDEO_EXT -> Category.Videos.color
+    ext in AUDIO_EXT -> Category.Audio.color
+    ext == "pdf" -> Color(0xFFE53935)
+    ext in ARCHIVE_ALL_EXT -> Category.Archives.color
+    ext == "apk" -> Category.Apps.color
+    ext in DOC_EXT -> Category.Documents.color
+    else -> Color(0xFF78909C)
+}
+
+enum class SortMode(val label: String) { Name("Name"), Date("Datum"), Size("Größe") }
+
+val storageRoot: File get() = Environment.getExternalStorageDirectory()
+
+fun hasAllFilesAccess(): Boolean =
+    if (android.os.Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+    else true // below API 30 the classic runtime permission is requested separately
+
+fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> {
+    val all = dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }
+    val cmp: Comparator<File> = when (sort) {
+        SortMode.Name -> compareBy { it.name.lowercase() }
+        SortMode.Date -> compareByDescending { it.lastModified() }
+        SortMode.Size -> compareByDescending { if (it.isFile) it.length() else -1L }
+    }
+    return all.sortedWith(compareByDescending<File> { it.isDirectory }.then(cmp))
+}
+
+fun scanCategory(cat: Category, limit: Int = 4000): List<File> {
+    val out = ArrayList<File>()
+    storageRoot.walkTopDown()
+        .onEnter { d -> !d.name.startsWith(".") && !(d.name == "Android" && d.parentFile == storageRoot) }
+        .forEach { f ->
+            if (out.size < limit && f.isFile && f.ext in cat.exts) out.add(f)
+        }
+    return out.sortedByDescending { it.lastModified() }
+}
+
+fun searchFiles(root: File, query: String, limit: Int = 500): List<File> {
+    val q = query.lowercase()
+    val out = ArrayList<File>()
+    root.walkTopDown()
+        .onEnter { d -> !d.name.startsWith(".") && !(d.name == "Android" && d.parentFile == storageRoot) }
+        .forEach { f -> if (out.size < limit && f.name.lowercase().contains(q)) out.add(f) }
+    return out
+}
+
+fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    val i = (log10(bytes.toDouble()) / 3).toInt().coerceIn(0, units.size - 1)
+    return if (i == 0) "$bytes B" else "%.1f %s".format(bytes / 1000.0.pow(i), units[i])
+}
+
+fun formatDate(ms: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+fun storageInfo(): Pair<Long, Long> {
+    val st = StatFs(storageRoot.path)
+    val total = st.blockCountLong * st.blockSizeLong
+    val free = st.availableBlocksLong * st.blockSizeLong
+    return total to free
+}
+
+fun mimeOf(f: File): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.ext) ?: "*/*"
+
+fun uriFor(ctx: Context, f: File): Uri =
+    FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+
+fun openExternally(ctx: Context, f: File) {
+    val i = Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(ctx, f), mimeOf(f))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(Intent.createChooser(i, f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+fun shareFile(ctx: Context, f: File) {
+    val i = Intent(Intent.ACTION_SEND).setType(mimeOf(f))
+        .putExtra(Intent.EXTRA_STREAM, uriFor(ctx, f))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { ctx.startActivity(Intent.createChooser(i, f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+fun uniqueFile(dir: File, name: String): File {
+    var f = File(dir, name)
+    if (!f.exists()) return f
+    val base = name.substringBeforeLast('.', name)
+    val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+    var n = 1
+    while (f.exists()) { f = File(dir, "$base ($n)$ext"); n++ }
+    return f
+}
+
+fun copyRecursively(src: File, dstDir: File): File {
+    val dst = uniqueFile(dstDir, src.name)
+    if (src.isDirectory) src.copyRecursively(dst) else src.copyTo(dst)
+    return dst
+}
+
+class RecentStore(ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("recent", Context.MODE_PRIVATE)
+    fun get(): List<File> =
+        (prefs.getString("paths", "") ?: "").split('\n').filter { it.isNotBlank() }
+            .map { File(it) }.filter { it.exists() }
+    fun add(f: File) {
+        val list = (listOf(f.path) + get().map { it.path }).distinct().take(20)
+        prefs.edit().putString("paths", list.joinToString("\n")).apply()
+    }
+}

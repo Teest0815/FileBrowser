@@ -1,0 +1,180 @@
+package com.teest.filebrowser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import android.text.TextPaint
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+enum class ConvertTool(val title: String, val subtitle: String, val mimes: Array<String>) {
+    ImageFormat("Bildformat ändern", "JPG, PNG oder WEBP", arrayOf("image/*")),
+    ImagesToPdf("Bilder → PDF", "Mehrere Bilder zu einer PDF", arrayOf("image/*")),
+    PdfToImages("PDF → Bilder", "Jede Seite als PNG", arrayOf("application/pdf")),
+    TextToPdf("Text → PDF", "Textdateien als PDF", arrayOf("text/*", "application/json", "application/xml")),
+    ZipCreate("ZIP erstellen", "Dateien komprimieren", arrayOf("*/*")),
+    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", arrayOf("application/zip")),
+}
+
+val outputDir: File
+    get() = File(storageRoot, "Download/FileBrowser").also { it.mkdirs() }
+
+fun displayName(ctx: Context, uri: Uri): String {
+    if (uri.scheme == "file") return File(uri.path!!).name
+    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) return it.getString(0)
+    }
+    return uri.lastPathSegment ?: "datei"
+}
+
+private fun baseName(n: String) = n.substringBeforeLast('.', n)
+
+private fun decodeBitmap(ctx: Context, uri: Uri, maxSide: Int = 2400): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+}
+
+/** Runs one conversion. [format] is used by ImageFormat ("PNG", "JPG", "WEBP"). Returns created files. */
+fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: String): List<File> {
+    val out = outputDir
+    val results = ArrayList<File>()
+    when (tool) {
+        ConvertTool.ImageFormat -> for (u in uris) {
+            val bmp = decodeBitmap(ctx, u, 8000) ?: continue
+            val (fmt, ext) = when (format) {
+                "PNG" -> Bitmap.CompressFormat.PNG to "png"
+                "WEBP" -> (if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+                           else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP) to "webp"
+                else -> Bitmap.CompressFormat.JPEG to "jpg"
+            }
+            val src = if (fmt == Bitmap.CompressFormat.JPEG && bmp.hasAlpha()) {
+                Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also {
+                    Canvas(it).apply { drawColor(Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }
+                }
+            } else bmp
+            val f = uniqueFile(out, baseName(displayName(ctx, u)) + "." + ext)
+            f.outputStream().use { src.compress(fmt, 92, it) }
+            results += f
+        }
+
+        ConvertTool.ImagesToPdf -> {
+            val pdf = PdfDocument()
+            uris.forEachIndexed { i, u ->
+                val bmp = decodeBitmap(ctx, u) ?: return@forEachIndexed
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(bmp.width, bmp.height, i + 1).create())
+                page.canvas.drawBitmap(bmp, 0f, 0f, null)
+                pdf.finishPage(page)
+            }
+            val name = if (uris.size == 1) baseName(displayName(ctx, uris[0])) else "Bilder"
+            val f = uniqueFile(out, "$name.pdf")
+            f.outputStream().use { pdf.writeTo(it) }
+            pdf.close()
+            results += f
+        }
+
+        ConvertTool.PdfToImages -> for (u in uris) {
+            val pfd = ctx.contentResolver.openFileDescriptor(u, "r") ?: continue
+            pfd.use {
+                PdfRenderer(it).use { r ->
+                    val dir = uniqueFile(out, baseName(displayName(ctx, u)))
+                    dir.mkdirs()
+                    for (p in 0 until r.pageCount) {
+                        r.openPage(p).use { page ->
+                            val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            File(dir, "Seite_%03d.png".format(p + 1)).outputStream()
+                                .use { s -> bmp.compress(Bitmap.CompressFormat.PNG, 100, s) }
+                        }
+                    }
+                    results += dir
+                }
+            }
+        }
+
+        ConvertTool.TextToPdf -> for (u in uris) {
+            val text = ctx.contentResolver.openInputStream(u)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: continue
+            val pdf = PdfDocument()
+            val w = 595; val h = 842; val margin = 40f
+            val paint = TextPaint().apply { textSize = 10f; typeface = android.graphics.Typeface.MONOSPACE; isAntiAlias = true }
+            val lineH = paint.fontSpacing
+            val maxW = w - margin * 2
+            val lines = ArrayList<String>()
+            for (raw in text.replace("\t", "    ").lines()) {
+                var s = raw
+                if (s.isEmpty()) { lines += ""; continue }
+                while (s.isNotEmpty()) {
+                    val n = paint.breakText(s, true, maxW, null).coerceAtLeast(1)
+                    lines += s.substring(0, n); s = s.substring(n)
+                }
+            }
+            val perPage = ((h - margin * 2) / lineH).toInt().coerceAtLeast(1)
+            val pages = lines.chunked(perPage).ifEmpty { listOf(emptyList()) }
+            pages.forEachIndexed { i, chunk ->
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+                var y = margin + lineH
+                for (l in chunk) { page.canvas.drawText(l, margin, y, paint); y += lineH }
+                pdf.finishPage(page)
+            }
+            val f = uniqueFile(out, baseName(displayName(ctx, u)) + ".pdf")
+            f.outputStream().use { pdf.writeTo(it) }
+            pdf.close()
+            results += f
+        }
+
+        ConvertTool.ZipCreate -> {
+            val name = if (uris.size == 1) baseName(displayName(ctx, uris[0])) else "Archiv"
+            val f = uniqueFile(out, "$name.zip")
+            ZipOutputStream(f.outputStream().buffered()).use { zos ->
+                val used = HashSet<String>()
+                for (u in uris) {
+                    var n = displayName(ctx, u)
+                    var k = 1
+                    while (!used.add(n)) { n = "${baseName(displayName(ctx, u))} ($k)." + displayName(ctx, u).substringAfterLast('.', ""); k++ }
+                    zos.putNextEntry(ZipEntry(n))
+                    ctx.contentResolver.openInputStream(u)?.use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+            results += f
+        }
+
+        ConvertTool.ZipExtract -> for (u in uris) {
+            val dir = uniqueFile(out, baseName(displayName(ctx, u)))
+            ctx.contentResolver.openInputStream(u)?.use { extractZip(it, dir) }
+            results += dir
+        }
+    }
+    return results
+}
+
+fun extractZip(input: java.io.InputStream, dir: File) {
+    dir.mkdirs()
+    val canonical = dir.canonicalPath
+    ZipInputStream(input.buffered()).use { zis ->
+        var e = zis.nextEntry
+        while (e != null) {
+            val target = File(dir, e.name)
+            // zip-slip protection
+            if (target.canonicalPath.startsWith(canonical + File.separator)) {
+                if (e.isDirectory) target.mkdirs()
+                else { target.parentFile?.mkdirs(); target.outputStream().use { zis.copyTo(it) } }
+            }
+            e = zis.nextEntry
+        }
+    }
+}
