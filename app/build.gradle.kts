@@ -12,14 +12,31 @@ android {
         applicationId = "com.teest.filebrowser"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // CI sets GITHUB_RUN_NUMBER, so every build is newer than the last and installs as an update
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.$run"
+    }
+
+    // One fixed key for every build -> new versions install over old ones without uninstalling.
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("keystore/filebrowser.jks")
+            storePassword = "filebrowser"
+            keyAlias = "filebrowser"
+            keyPassword = "filebrowser"
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("fixed")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     compileOptions {

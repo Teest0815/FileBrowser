@@ -58,7 +58,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed interface Screen {
@@ -114,19 +116,43 @@ class AppState(ctx: Context) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var incoming by mutableStateOf<Intent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.action == Intent.ACTION_VIEW) incoming = intent
         setContent {
             FileBrowserTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Root(incoming) { incoming = null }
+                }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) incoming = intent
+    }
 }
 
+/** Resolves a file handed over via "Open with": file:// directly, content:// copied into the cache. */
+fun resolveIncoming(ctx: Context, uri: Uri, mime: String?): File? = runCatching {
+    if (uri.scheme == "file") return File(uri.path!!).takeIf { it.exists() }
+    val dir = File(ctx.cacheDir, "incoming").also { it.deleteRecursively(); it.mkdirs() }
+    var name = displayName(ctx, uri).replace('/', '_')
+    if (File(name).extension.isEmpty()) {
+        android.webkit.MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(mime ?: ctx.contentResolver.getType(uri))?.let { name += ".$it" }
+    }
+    val out = File(dir, name)
+    ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } } ?: return null
+    out
+}.getOrNull()
+
 @Composable
-fun Root() {
+fun Root(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     var granted by remember { mutableStateOf(hasAllFilesAccess()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -157,7 +183,7 @@ fun Root() {
         }
         return
     }
-    App()
+    App(incoming, onConsumed)
 }
 
 @Composable
@@ -181,7 +207,7 @@ fun PermissionScreen(onRequest: () -> Unit) {
 private data class Dest(val depth: Int, val screen: Screen?, val tab: Int)
 
 @Composable
-fun App() {
+fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     val state = remember { AppState(ctx) }
     val recents = remember { RecentStore(ctx) }
@@ -189,6 +215,20 @@ fun App() {
     val scope = rememberCoroutineScope()
     val top = state.stack.lastOrNull()
 
+    LaunchedEffect(incoming) {
+        val i = incoming ?: return@LaunchedEffect
+        val uri = i.data
+        if (uri != null) {
+            val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
+            val supported = f != null && (f.ext in IMAGE_EXT || f.ext in VIDEO_EXT || f.ext in AUDIO_EXT ||
+                f.ext in TEXT_EXT || f.ext == "pdf" || f.ext in ARCHIVE_EXT)
+            if (f != null && supported) {
+                state.stack.clear(); state.selected.clear(); state.tab = 0
+                openFile(ctx, state, recents, f)
+            } else toast(ctx, "Dateityp wird nicht unterstützt")
+        }
+        onConsumed()
+    }
     LaunchedEffect(drawerState.currentValue) {
         if (drawerState.currentValue == DrawerValue.Open) state.volumes = detectVolumes(ctx)
     }

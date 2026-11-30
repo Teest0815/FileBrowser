@@ -257,8 +257,8 @@ fun FileRow(
         }
         Column(Modifier.weight(1f)) {
             Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            val sub = subtitleOverride ?: if (f.isDirectory)
-                "${f.listFiles()?.size ?: 0} Elemente · ${formatDate(f.lastModified())}"
+            // no listFiles() here: counting folder entries per row blocks the UI thread
+            val sub = subtitleOverride ?: if (f.isDirectory) formatDate(f.lastModified())
             else "${formatSize(f.length())} · ${formatDate(f.lastModified())}"
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

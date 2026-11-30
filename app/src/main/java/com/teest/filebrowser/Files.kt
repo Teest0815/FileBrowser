@@ -80,12 +80,15 @@ fun hasAllFilesAccess(): Boolean =
 
 fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> {
     val all = dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }
-    val cmp: Comparator<File> = when (sort) {
-        SortMode.Name -> compareBy { it.name.lowercase() }
-        SortMode.Date -> compareByDescending { it.lastModified() }
-        SortMode.Size -> compareByDescending { if (it.isFile) it.length() else -1L }
+    // read modified/size once per file instead of on every comparison
+    val keyed = when (sort) {
+        SortMode.Name -> all.map { it to it.name.lowercase() as Comparable<*> }
+        SortMode.Date -> all.map { it to (-it.lastModified()) as Comparable<*> }
+        SortMode.Size -> all.map { it to (if (it.isFile) -it.length() else 0L) as Comparable<*> }
     }
-    return all.sortedWith(compareByDescending<File> { it.isDirectory }.then(cmp))
+    @Suppress("UNCHECKED_CAST")
+    val cmp = compareBy<Pair<File, Comparable<*>>>({ !it.first.isDirectory }, { it.second as Comparable<Any> })
+    return keyed.sortedWith(cmp).map { it.first }
 }
 
 data class Volume(val name: String, val root: File)
@@ -151,8 +154,9 @@ fun formatSize(bytes: Long): String {
     return if (i == 0) "$bytes B" else "%.1f %s".format(bytes / 1000.0.pow(i), units[i])
 }
 
-fun formatDate(ms: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+private val dateFormat: DateFormat by lazy { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+
+fun formatDate(ms: Long): String = dateFormat.format(Date(ms))
 
 fun storageInfo(root: File): Pair<Long, Long> {
     val st = StatFs(root.path)
