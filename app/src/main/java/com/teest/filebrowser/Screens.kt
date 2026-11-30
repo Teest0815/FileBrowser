@@ -114,9 +114,19 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
             IconButton({ state.stack.add(Screen.Search(state.volumes[0].root)) }) { Icon(Icons.Filled.Search, "Suchen") }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-            items(state.volumes, key = { it.root.path }) { v ->
+            items(state.volumes, key = { "vol:" + it.root.path }) { v ->
                 Appear(0, Modifier.animateItem()) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }
+                }
+            }
+            val pinned = state.pins.filter { it.exists() }
+            if (pinned.isNotEmpty()) {
+                item { SectionTitle("Angepinnt") }
+                items(pinned, key = { "pin:" + it.path }) { f ->
+                    FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                        if (f.isDirectory) { state.dir = f; state.tab = 1 }
+                        else openFile(ctx, state, recents, f, listOf(f))
+                    })
                 }
             }
             item { SectionTitle("Kategorien") }
@@ -143,6 +153,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                                     }
                                 }
                             }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -168,7 +179,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                items(recent, key = { it.path }) { f ->
+                items(recent, key = { "recent:" + it.path }) { f ->
                     FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier.animateItem())
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.FileProvider
@@ -28,6 +29,7 @@ import kotlin.math.pow
 val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov", "m4v")
 val AUDIO_EXT = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
+val MODEL_EXT = setOf("stl")
 val ARCHIVE_EXT = setOf("zip", "jar")
 val ARCHIVE_ALL_EXT = ARCHIVE_EXT + setOf("rar", "7z", "tar", "gz")
 val TEXT_EXT = setOf(
@@ -42,6 +44,7 @@ enum class Category(val label: String, val icon: ImageVector, val color: Color, 
     Audio("Audio", Icons.Filled.MusicNote, Color(0xFFAB47BC), AUDIO_EXT),
     Documents("Dokumente", Icons.Filled.Description, Color(0xFF2F6FED), DOC_EXT),
     Archives("Archive", Icons.Filled.FolderZip, Color(0xFFFFA726), ARCHIVE_ALL_EXT),
+    Models("3D-Modelle", Icons.Filled.ViewInAr, Color(0xFF5C6BC0), MODEL_EXT),
     Apps("Apps", Icons.Filled.Android, Color(0xFF66BB6A), setOf("apk")),
 }
 
@@ -53,6 +56,7 @@ fun File.iconFor(): ImageVector = when {
     ext in AUDIO_EXT -> Icons.Filled.MusicNote
     ext == "pdf" -> Icons.Filled.PictureAsPdf
     ext in ARCHIVE_ALL_EXT -> Icons.Filled.FolderZip
+    ext in MODEL_EXT -> Icons.Filled.ViewInAr
     ext == "apk" -> Icons.Filled.Android
     ext in TEXT_EXT -> Icons.Filled.Code
     ext in DOC_EXT -> Icons.Filled.Description
@@ -65,6 +69,7 @@ fun File.colorFor(): Color = when {
     ext in AUDIO_EXT -> Category.Audio.color
     ext == "pdf" -> Color(0xFFE53935)
     ext in ARCHIVE_ALL_EXT -> Category.Archives.color
+    ext in MODEL_EXT -> Category.Models.color
     ext == "apk" -> Category.Apps.color
     ext in DOC_EXT -> Category.Documents.color
     else -> Color(0xFF78909C)
@@ -209,4 +214,11 @@ class RecentStore(ctx: Context) {
         val list = (listOf(f.path) + get().map { it.path }).distinct().take(20)
         prefs.edit().putString("paths", list.joinToString("\n")).apply()
     }
+}
+
+class PinStore(ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("pins", Context.MODE_PRIVATE)
+    fun get(): List<File> =
+        (prefs.getString("paths", "") ?: "").split('\n').filter { it.isNotBlank() }.map { File(it) }
+    fun set(paths: List<String>) = prefs.edit().putString("paths", paths.joinToString("\n")).apply()
 }

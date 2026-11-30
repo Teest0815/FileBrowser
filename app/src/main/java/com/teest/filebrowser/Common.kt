@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -85,12 +86,23 @@ fun Appear(delayMs: Int = 0, modifier: Modifier = Modifier, content: @Composable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+fun BackTopBar(
+    title: String,
+    onBack: () -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    actions: @Composable () -> Unit = {},
+) {
     TopAppBar(
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
         actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = containerColor,
+            titleContentColor = contentColor,
+            navigationIconContentColor = contentColor,
+            actionIconContentColor = contentColor,
+        ),
     )
 }
 
@@ -132,6 +144,11 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
                     DropdownMenuItem({ Text("Alle auswählen") }, {
                         menu = false
                         all.forEach { if (it !in state.selected) state.selected.add(it) }
+                    })
+                    DropdownMenuItem({ Text("Anpinnen") }, {
+                        menu = false
+                        state.selected.toList().forEach { if (!state.isPinned(it)) state.togglePin(it) }
+                        state.selected.clear()
                     })
                     DropdownMenuItem({ Text("Konvertieren …") }, {
                         menu = false; state.sendToConvert(state.selected.toList())
@@ -256,7 +273,12 @@ fun FileRow(
             } else FileIcon(f)
         }
         Column(Modifier.weight(1f)) {
-            Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(f.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge)
+                if (state.isPinned(f)) Icon(Icons.Filled.PushPin, "Angepinnt",
+                    Modifier.padding(start = 6.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
+            }
             // no listFiles() here: counting folder entries per row blocks the UI thread
             val sub = subtitleOverride ?: if (f.isDirectory) formatDate(f.lastModified())
             else "${formatSize(f.length())} · ${formatDate(f.lastModified())}"
@@ -272,6 +294,8 @@ fun FileRow(
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
                         DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
                     }
+                    DropdownMenuItem({ Text(if (state.isPinned(f)) "Lösen" else "Anpinnen") },
+                        { menu = false; state.togglePin(f) })
                     DropdownMenuItem({ Text("Kopieren") }, {
                         menu = false; state.clip = listOf(f); state.clipMove = false
                         toast(ctx, "Kopiert – Ordner öffnen und einfügen")

@@ -61,10 +61,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.zip.ZipFile
 
-private fun pop(state: AppState) { if (state.stack.isNotEmpty()) state.stack.removeAt(state.stack.lastIndex) }
+private fun pop(state: AppState) = state.pop()
 
 // ───────────────────────── Images ─────────────────────────
 
@@ -154,15 +174,52 @@ private class PdfHolder(file: File) {
     fun close() { runCatching { renderer.close() }; runCatching { pfd.close() } }
 }
 
+/** Average colour along the page border – used so the viewer background blends with the document. */
+private fun edgeColor(b: Bitmap): Color {
+    var r = 0L; var g = 0L; var bl = 0L; var n = 0
+    val w = b.width; val h = b.height
+    fun add(x: Int, y: Int) {
+        val p = b.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1))
+        r += AColor.red(p); g += AColor.green(p); bl += AColor.blue(p); n++
+    }
+    val stepX = (w / 40).coerceAtLeast(1); val stepY = (h / 60).coerceAtLeast(1)
+    var x = 0
+    while (x < w) { add(x, 3); add(x, h - 4); x += stepX }
+    var y = 0
+    while (y < h) { add(3, y); add(w - 4, y); y += stepY }
+    if (n == 0) return Color.White
+    return Color(r / n / 255f, g / n / 255f, bl / n / 255f)
+}
+
 @Composable
 fun PdfViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val holder = remember(file) { runCatching { PdfHolder(file) }.getOrNull() }
     DisposableEffect(holder) { onDispose { holder?.close() } }
+
+    var docBg by remember { mutableStateOf<Color?>(null) }
+    val bg by animateColorAsState(docBg ?: MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
+    val fg = if (bg.luminance() < 0.5f) Color.White else Color.Black
+
+    // aspect ratio of page 1 – placeholder height for pages that are not rendered yet
+    val firstRatio by produceState(0.7f, holder) {
+        value = holder?.let { h ->
+            withContext(Dispatchers.IO) {
+                h.mutex.withLock {
+                    runCatching { h.renderer.openPage(0).use { it.width.toFloat() / it.height } }.getOrDefault(0.7f)
+                }
+            }
+        } ?: 0.7f
+    }
+
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val hScroll = rememberScrollState()
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        containerColor = bg,
         topBar = {
-            BackTopBar(file.name, { pop(state) }) {
+            BackTopBar(file.name, { pop(state) }, containerColor = bg, contentColor = fg) {
                 IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
             }
         },
@@ -170,15 +227,55 @@ fun PdfViewer(state: AppState, file: File) {
         if (holder == null) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("PDF konnte nicht geöffnet werden")
+                    Text("PDF konnte nicht geöffnet werden", color = fg)
                     Button({ openExternally(ctx, file) }, Modifier.padding(top = 12.dp)) { Text("Extern öffnen") }
                 }
             }
         } else {
-            LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(List(holder.renderer.pageCount) { it }) { _, index ->
-                    PdfPage(holder, index)
+            BoxWithConstraints(
+                Modifier.padding(pad).fillMaxSize()
+                    // pinch to zoom: observed before the list sees it, only consumes two-finger gestures
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    val zc = event.calculateZoom()
+                                    val c = event.calculateCentroid(useCurrent = true)
+                                    val old = zoom
+                                    val nz = (old * zc).coerceIn(1f, 5f)
+                                    if (zc != 1f && nz != old && c.isSpecified) {
+                                        val target = (hScroll.value + c.x) * (nz / old) - c.x
+                                        zoom = nz
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            hScroll.scrollTo(target.roundToInt().coerceAtLeast(0))
+                                        }
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = {
+                            if (zoom > 1.2f) { zoom = 1f; scope.launch { hScroll.scrollTo(0) } } else zoom = 2.5f
+                        })
+                    },
+            ) {
+                val viewW = maxWidth
+                val renderW = (with(LocalDensity.current) { viewW.roundToPx() } * 1.75f).toInt().coerceIn(600, 2200)
+                Box(Modifier.fillMaxSize().horizontalScroll(hScroll)) {
+                    // the column is as wide as the screen times the zoom factor -> pages always fit the width
+                    LazyColumn(Modifier.width(viewW * zoom).fillMaxHeight()) {
+                        itemsIndexed(List(holder.renderer.pageCount) { it }) { _, index ->
+                            Column {
+                                PdfPage(holder, index, renderW, firstRatio) { if (index == 0) docBg = it }
+                                HorizontalDivider(color = fg.copy(alpha = 0.08f))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -186,25 +283,27 @@ fun PdfViewer(state: AppState, file: File) {
 }
 
 @Composable
-private fun PdfPage(holder: PdfHolder, index: Int) {
-    val bmp by produceState<Bitmap?>(null, index) {
-        value = withContext(Dispatchers.IO) {
+private fun PdfPage(holder: PdfHolder, index: Int, renderW: Int, placeholderRatio: Float, onFirstPage: (Color) -> Unit) {
+    val bmp by produceState<Bitmap?>(null, index, renderW) {
+        val b = withContext(Dispatchers.IO) {
             holder.mutex.withLock {
                 runCatching {
                     holder.renderer.openPage(index).use { p ->
-                        val scale = 2f
-                        val b = Bitmap.createBitmap((p.width * scale).toInt(), (p.height * scale).toInt(), Bitmap.Config.ARGB_8888)
-                        b.eraseColor(AColor.WHITE)
-                        p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        b
+                        val s = renderW.toFloat() / p.width
+                        val out = Bitmap.createBitmap(renderW, (p.height * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        out.eraseColor(AColor.WHITE)
+                        p.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        out
                     }
                 }.getOrNull()
             }
         }
+        value = b
+        if (index == 0 && b != null) onFirstPage(withContext(Dispatchers.Default) { edgeColor(b) })
     }
     val b = bmp
     if (b == null) {
-        Box(Modifier.fillMaxWidth().size(300.dp).background(Color.White), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(placeholderRatio), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
     } else {

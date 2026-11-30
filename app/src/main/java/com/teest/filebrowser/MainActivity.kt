@@ -27,6 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -71,6 +74,7 @@ sealed interface Screen {
     data class PdfView(val file: File) : Screen
     data class MediaView(val file: File) : Screen
     data class ZipView(val file: File) : Screen
+    data class StlView(val file: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
 }
@@ -103,7 +107,23 @@ class AppState(ctx: Context) {
 
     fun refresh() { version++ }
 
-    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    // pins
+    private val pinStore = PinStore(ctx)
+    val pins = mutableStateListOf<File>().apply { addAll(pinStore.get()) }
+    fun isPinned(f: File) = pins.any { it.path == f.path }
+    fun togglePin(f: File) {
+        if (isPinned(f)) pins.removeAll { it.path == f.path } else pins.add(f)
+        pinStore.set(pins.map { it.path })
+    }
+
+    // true while the top screen was opened from another app ("Open with"): back returns there
+    var fromExternal = false
+    var exit: () -> Unit = {}
+
+    fun pop() {
+        if (stack.size == 1 && fromExternal) { fromExternal = false; exit() }
+        else if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+    }
 
     fun sendToConvert(files: List<File>) {
         val only = files.filter { it.isFile }
@@ -209,7 +229,8 @@ private data class Dest(val depth: Int, val screen: Screen?, val tab: Int)
 @Composable
 fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
-    val state = remember { AppState(ctx) }
+    val state = remember { AppState(ctx).also { st -> st.exit = { ctx.findActivity()?.finish() } } }
+    var opening by remember { mutableStateOf(incoming != null) }
     val recents = remember { RecentStore(ctx) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -217,16 +238,19 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
 
     LaunchedEffect(incoming) {
         val i = incoming ?: return@LaunchedEffect
+        opening = true
         val uri = i.data
         if (uri != null) {
             val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
             val supported = f != null && (f.ext in IMAGE_EXT || f.ext in VIDEO_EXT || f.ext in AUDIO_EXT ||
-                f.ext in TEXT_EXT || f.ext == "pdf" || f.ext in ARCHIVE_EXT)
+                f.ext in TEXT_EXT || f.ext == "pdf" || f.ext in ARCHIVE_EXT || f.ext in MODEL_EXT)
             if (f != null && supported) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
                 openFile(ctx, state, recents, f)
+                state.fromExternal = true
             } else toast(ctx, "Dateityp wird nicht unterstützt")
         }
+        opening = false
         onConsumed()
     }
     LaunchedEffect(drawerState.currentValue) {
@@ -283,11 +307,25 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                         icon = { Icon(if (i == 0) Icons.Filled.PhoneAndroid else Icons.Filled.SdCard, null) },
                     )
                 }
+                val pinnedDirs = state.pins.filter { it.isDirectory && it.exists() }
+                if (pinnedDirs.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
+                    Text("Angepinnt", Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    pinnedDirs.forEach { d ->
+                        NavigationDrawerItem({ Text(d.name) }, false, { go(1, d) },
+                            Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Filled.PushPin, null) })
+                    }
+                }
             }
         },
     ) {
         val dest = Dest(state.stack.size, top, state.tab)
         val onMenu: () -> Unit = { scope.launch { drawerState.open() } }
+        if (opening && top == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return@ModalNavigationDrawer
+        }
         AnimatedContent(
             targetState = dest,
             transitionSpec = {
@@ -317,6 +355,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.PdfView -> PdfViewer(state, s.file)
                     is Screen.MediaView -> MediaViewer(state, s.file)
                     is Screen.ZipView -> ZipViewer(state, s.file)
+                    is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
                     Screen.FolderPicker -> FolderPickerScreen(state)
                 }
@@ -337,6 +376,16 @@ fun openFile(ctx: Context, state: AppState, recents: RecentStore, f: File, sibli
         f.ext in TEXT_EXT -> state.stack.add(Screen.TextView(f))
         f.ext in VIDEO_EXT || f.ext in AUDIO_EXT -> state.stack.add(Screen.MediaView(f))
         f.ext in ARCHIVE_EXT -> state.stack.add(Screen.ZipView(f))
+        f.ext in MODEL_EXT -> state.stack.add(Screen.StlView(f))
         else -> openExternally(ctx, f)
     }
+}
+
+fun Context.findActivity(): android.app.Activity? {
+    var c: Context = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
