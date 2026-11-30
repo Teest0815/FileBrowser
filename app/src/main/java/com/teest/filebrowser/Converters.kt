@@ -17,17 +17,24 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-enum class ConvertTool(val title: String, val subtitle: String, val mimes: Array<String>) {
-    ImageFormat("Bildformat ändern", "JPG, PNG oder WEBP", arrayOf("image/*")),
-    ImagesToPdf("Bilder → PDF", "Mehrere Bilder zu einer PDF", arrayOf("image/*")),
-    PdfToImages("PDF → Bilder", "Jede Seite als PNG", arrayOf("application/pdf")),
-    TextToPdf("Text → PDF", "Textdateien als PDF", arrayOf("text/*", "application/json", "application/xml")),
-    ZipCreate("ZIP erstellen", "Dateien komprimieren", arrayOf("*/*")),
-    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", arrayOf("application/zip")),
+enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<String>?) {
+    ImageFormat("Bildformat ändern", "JPG, PNG oder WEBP", IMAGE_EXT),
+    ImagesToPdf("Bilder → PDF", "Mehrere Bilder zu einer PDF", IMAGE_EXT),
+    PdfToImages("PDF → Bilder", "Jede Seite als PNG", setOf("pdf")),
+    TextToPdf("Text → PDF", "Textdateien als PDF", TEXT_EXT),
+    ZipCreate("ZIP erstellen", "Dateien komprimieren", null),
+    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", ARCHIVE_EXT),
 }
 
-val outputDir: File
-    get() = File(storageRoot, "Download/FileBrowser").also { it.mkdirs() }
+val defaultExportDir: File get() = File(storageRoot, "Download/FileBrowser")
+
+fun toolFor(f: File): ConvertTool = when {
+    f.ext in IMAGE_EXT -> ConvertTool.ImageFormat
+    f.ext == "pdf" -> ConvertTool.PdfToImages
+    f.ext in ARCHIVE_EXT -> ConvertTool.ZipExtract
+    f.ext in TEXT_EXT -> ConvertTool.TextToPdf
+    else -> ConvertTool.ZipCreate
+}
 
 fun displayName(ctx: Context, uri: Uri): String {
     if (uri.scheme == "file") return File(uri.path!!).name
@@ -49,8 +56,8 @@ private fun decodeBitmap(ctx: Context, uri: Uri, maxSide: Int = 2400): Bitmap? {
 }
 
 /** Runs one conversion. [format] is used by ImageFormat ("PNG", "JPG", "WEBP"). Returns created files. */
-fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: String): List<File> {
-    val out = outputDir
+fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: String, out: File): List<File> {
+    out.mkdirs()
     val results = ArrayList<File>()
     when (tool) {
         ConvertTool.ImageFormat -> for (u in uris) {

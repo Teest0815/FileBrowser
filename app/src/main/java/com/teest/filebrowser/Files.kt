@@ -88,23 +88,60 @@ fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> {
     return all.sortedWith(compareByDescending<File> { it.isDirectory }.then(cmp))
 }
 
-fun scanCategory(cat: Category, limit: Int = 4000): List<File> {
+data class Volume(val name: String, val root: File)
+
+fun detectVolumes(ctx: Context): List<Volume> {
+    val list = mutableListOf(Volume("Interner Speicher", storageRoot))
+    var n = 0
+    ctx.getExternalFilesDirs(null).drop(1).filterNotNull().forEach { d ->
+        val root = File(d.absolutePath.substringBefore("/Android/data"))
+        if (root.exists() && root.canRead() && list.none { it.root.path == root.path }) {
+            n++
+            list += Volume(if (n == 1) "SD-Karte" else "SD-Karte $n", root)
+        }
+    }
+    return list
+}
+
+private fun skipDir(d: File, roots: List<File>) =
+    d.name.startsWith(".") || (d.name == "Android" && roots.any { it.path == d.parent })
+
+fun scanCategory(cat: Category, roots: List<File>, limit: Int = 4000): List<File> {
     val out = ArrayList<File>()
-    storageRoot.walkTopDown()
-        .onEnter { d -> !d.name.startsWith(".") && !(d.name == "Android" && d.parentFile == storageRoot) }
-        .forEach { f ->
+    for (root in roots) {
+        root.walkTopDown().onEnter { d -> !skipDir(d, roots) }.forEach { f ->
             if (out.size < limit && f.isFile && f.ext in cat.exts) out.add(f)
         }
+    }
     return out.sortedByDescending { it.lastModified() }
 }
 
-fun searchFiles(root: File, query: String, limit: Int = 500): List<File> {
+fun searchFiles(root: File, roots: List<File>, query: String, limit: Int = 500): List<File> {
     val q = query.lowercase()
     val out = ArrayList<File>()
-    root.walkTopDown()
-        .onEnter { d -> !d.name.startsWith(".") && !(d.name == "Android" && d.parentFile == storageRoot) }
+    root.walkTopDown().onEnter { d -> !skipDir(d, roots) }
         .forEach { f -> if (out.size < limit && f.name.lowercase().contains(q)) out.add(f) }
     return out
+}
+
+/** Copies or moves [files] into [dir]. Returns the number of successfully handled items. */
+fun pasteInto(dir: File, files: List<File>, move: Boolean): Int {
+    var ok = 0
+    for (f in files) {
+        if (!f.exists()) continue
+        if (f.isDirectory && (dir.canonicalPath + "/").startsWith(f.canonicalPath + "/")) continue
+        if (move && f.parentFile?.canonicalPath == dir.canonicalPath) { ok++; continue }
+        val done = runCatching {
+            if (move) {
+                if (!f.renameTo(uniqueFile(dir, f.name))) {
+                    copyRecursively(f, dir)
+                    if (f.isDirectory) f.deleteRecursively() else f.delete()
+                }
+            } else copyRecursively(f, dir)
+        }.isSuccess
+        if (done) ok++
+    }
+    return ok
 }
 
 fun formatSize(bytes: Long): String {
@@ -117,8 +154,8 @@ fun formatSize(bytes: Long): String {
 fun formatDate(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
-fun storageInfo(): Pair<Long, Long> {
-    val st = StatFs(storageRoot.path)
+fun storageInfo(root: File): Pair<Long, Long> {
+    val st = StatFs(root.path)
     val total = st.blockCountLong * st.blockSizeLong
     val free = st.availableBlocksLong * st.blockSizeLong
     return total to free

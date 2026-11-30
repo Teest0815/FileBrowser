@@ -2,6 +2,14 @@ package com.teest.filebrowser
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -10,13 +18,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,26 +42,46 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+/** Fades + slides its content in after [delayMs]; used for staggered entrances. */
+@Composable
+fun Appear(delayMs: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(delayMs.toLong()); visible = true }
+    AnimatedVisibility(
+        visible,
+        modifier,
+        enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 5 },
+    ) { content() }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +94,106 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
     )
 }
 
+/** Top bar with the three-line menu button on the left. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainTopBar(title: String, onMenu: () -> Unit, actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = { IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Menü") } },
+        actions = { actions() },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+    )
+}
+
+/** Replaces the normal top bar while files are selected. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SelectionTopBar(state: AppState, all: List<File>) {
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    TopAppBar(
+        title = { Text("${state.selected.size} ausgewählt") },
+        navigationIcon = { IconButton({ state.selected.clear() }) { Icon(Icons.Filled.Close, "Auswahl beenden") } },
+        actions = {
+            IconButton({
+                state.clip = state.selected.toList(); state.clipMove = false
+                toast(ctx, "${state.clip.size} kopiert – Ordner öffnen und einfügen"); state.selected.clear()
+            }) { Icon(Icons.Filled.ContentCopy, "Kopieren") }
+            IconButton({
+                state.clip = state.selected.toList(); state.clipMove = true
+                toast(ctx, "${state.clip.size} zum Verschieben vorgemerkt"); state.selected.clear()
+            }) { Icon(Icons.Filled.ContentCut, "Verschieben") }
+            IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Löschen") }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Alle auswählen") }, {
+                        menu = false
+                        all.forEach { if (it !in state.selected) state.selected.add(it) }
+                    })
+                    DropdownMenuItem({ Text("Konvertieren …") }, {
+                        menu = false; state.sendToConvert(state.selected.toList())
+                    })
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    )
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("${state.selected.size} Elemente löschen?") },
+            text = { Text("Die ausgewählten Dateien werden endgültig gelöscht.") },
+            confirmButton = {
+                TextButton({
+                    confirmDelete = false
+                    val n = state.selected.count { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+                    toast(ctx, "$n gelöscht")
+                    state.selected.clear(); state.refresh()
+                }) { Text("Löschen") }
+            },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+/** Slides up from the bottom while something is in the clipboard. */
+@Composable
+fun PasteBar(state: AppState, target: File) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    AnimatedVisibility(
+        state.clip.isNotEmpty(),
+        enter = slideInVertically(tween(260)) { it } + fadeIn(),
+        exit = slideOutVertically(tween(200)) { it } + fadeOut(),
+    ) {
+        Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "${state.clip.size} " + if (state.clipMove) "zum Verschieben" else "zum Kopieren",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton({ state.clip = emptyList() }) { Text("Abbrechen") }
+                Button({
+                    val files = state.clip; val move = state.clipMove
+                    scope.launch {
+                        val n = withContext(Dispatchers.IO) { pasteInto(target, files, move) }
+                        if (move) state.clip = emptyList()
+                        toast(ctx, "$n von ${files.size} " + if (move) "verschoben" else "kopiert")
+                        state.refresh()
+                    }
+                }) { Text("Hier einfügen") }
+            }
+        }
+    }
+}
+
 @Composable
 fun FileIcon(f: File, size: Int = 44) {
     Box(
@@ -65,60 +203,88 @@ fun FileIcon(f: File, size: Int = 44) {
         if (f.isFile && f.ext in IMAGE_EXT) {
             AsyncImage(f, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
         } else if (f.isDirectory) {
-            Icon(Icons.Filled.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFB300), modifier = Modifier.size((size * 0.6).dp))
+            Icon(Icons.Filled.Folder, null, tint = Color(0xFFFFB300), modifier = Modifier.size((size * 0.6).dp))
         } else {
             Icon(f.iconFor(), null, tint = f.colorFor(), modifier = Modifier.size((size * 0.55).dp))
         }
     }
 }
 
-/** A file row with long-press actions: share, rename, delete, copy to Downloads, convert, details. */
+private fun toggle(state: AppState, f: File) {
+    if (f in state.selected) state.selected.remove(f) else state.selected.add(f)
+}
+
+/**
+ * A file row. Tap opens (or toggles while selecting), long-press starts a multi-selection,
+ * the ⋮ button opens the single-file menu.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileRow(f: File, state: AppState, onClick: () -> Unit, subtitleOverride: String? = null) {
+fun FileRow(
+    f: File,
+    state: AppState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitleOverride: String? = null,
+) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
+    val selected = f in state.selected
+    val selecting = state.selected.isNotEmpty()
+    val bg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        tween(200), label = "rowBg",
+    )
 
-    Box {
-        Row(
-            Modifier.fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            FileIcon(f)
-            Column(Modifier.weight(1f)) {
-                Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                val sub = subtitleOverride ?: if (f.isDirectory)
-                    "${f.listFiles()?.size ?: 0} Elemente · ${formatDate(f.lastModified())}"
-                else "${formatSize(f.length())} · ${formatDate(f.lastModified())}"
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    Row(
+        modifier.fillMaxWidth().background(bg)
+            .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() },
+                onLongClick = { toggle(state, f) })
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Crossfade(selected, label = "rowIcon") { sel ->
+            if (sel) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+                }
+            } else FileIcon(f)
         }
-        DropdownMenu(menu, { menu = false }) {
-            if (f.isFile) {
-                DropdownMenuItem({ Text("Öffnen mit …") }, { menu = false; openExternally(ctx, f) })
-                DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
-                DropdownMenuItem({ Text("Konvertieren …") }, {
-                    menu = false
-                    state.convertPreset = android.net.Uri.fromFile(f)
-                    state.stack.clear(); state.tab = 2
-                })
+        Column(Modifier.weight(1f)) {
+            Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            val sub = subtitleOverride ?: if (f.isDirectory)
+                "${f.listFiles()?.size ?: 0} Elemente · ${formatDate(f.lastModified())}"
+            else "${formatSize(f.length())} · ${formatDate(f.lastModified())}"
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        AnimatedVisibility(!selecting) {
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                DropdownMenu(menu, { menu = false }) {
+                    if (f.isFile) {
+                        DropdownMenuItem({ Text("Öffnen mit …") }, { menu = false; openExternally(ctx, f) })
+                        DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
+                        DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
+                    }
+                    DropdownMenuItem({ Text("Kopieren") }, {
+                        menu = false; state.clip = listOf(f); state.clipMove = false
+                        toast(ctx, "Kopiert – Ordner öffnen und einfügen")
+                    })
+                    DropdownMenuItem({ Text("Verschieben") }, {
+                        menu = false; state.clip = listOf(f); state.clipMove = true
+                        toast(ctx, "Zum Verschieben vorgemerkt")
+                    })
+                    DropdownMenuItem({ Text("Umbenennen") }, { menu = false; rename = true })
+                    DropdownMenuItem({ Text("Löschen") }, { menu = false; delete = true })
+                    DropdownMenuItem({ Text("Details") }, { menu = false; details = true })
+                }
             }
-            DropdownMenuItem({ Text("Kopie in Download-Ordner") }, {
-                menu = false
-                val r = runCatching { copyRecursively(f, File(storageRoot, "Download").also { it.mkdirs() }) }
-                toast(ctx, if (r.isSuccess) "Kopiert" else "Kopieren fehlgeschlagen")
-                state.refresh()
-            })
-            DropdownMenuItem({ Text("Umbenennen") }, { menu = false; rename = true })
-            DropdownMenuItem({ Text("Löschen") }, { menu = false; delete = true })
-            DropdownMenuItem({ Text("Details") }, { menu = false; details = true })
         }
     }
 

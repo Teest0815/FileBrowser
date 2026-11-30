@@ -1,46 +1,64 @@
 package com.teest.filebrowser
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.launch
 import java.io.File
 
 sealed interface Screen {
@@ -51,24 +69,59 @@ sealed interface Screen {
     data class PdfView(val file: File) : Screen
     data class MediaView(val file: File) : Screen
     data class ZipView(val file: File) : Screen
+    data class FilePicker(val tool: ConvertTool) : Screen
+    data object FolderPicker : Screen
 }
 
-class AppState {
+class AppState(ctx: Context) {
+    var volumes by mutableStateOf(detectVolumes(ctx))
     var tab by mutableIntStateOf(0)
     var dir by mutableStateOf(storageRoot)
     var version by mutableIntStateOf(0)
     var showHidden by mutableStateOf(false)
     var sort by mutableStateOf(SortMode.Name)
-    var convertPreset by mutableStateOf<Uri?>(null)
     val stack = mutableStateListOf<Screen>()
+
+    // selection + clipboard
+    val selected = mutableStateListOf<File>()
+    var clip by mutableStateOf<List<File>>(emptyList())
+    var clipMove by mutableStateOf(false)
+
+    // converter
+    var convertTool by mutableStateOf<ConvertTool?>(null)
+    var convertInputs by mutableStateOf<List<File>>(emptyList())
+    var convertResults by mutableStateOf<List<File>>(emptyList())
+    var exportDir by mutableStateOf(defaultExportDir)
+
+    // directory shown inside the in-app pickers
+    var pickDir by mutableStateOf(storageRoot)
+
+    fun volumeOf(f: File): Volume =
+        volumes.filter { f.path.startsWith(it.root.path) }.maxByOrNull { it.root.path.length } ?: volumes[0]
+
     fun refresh() { version++ }
+
+    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+
+    fun sendToConvert(files: List<File>) {
+        val only = files.filter { it.isFile }
+        if (only.isEmpty()) return
+        convertTool = toolFor(only[0])
+        convertInputs = only
+        convertResults = emptyList()
+        selected.clear(); stack.clear(); tab = 2
+    }
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { FileBrowserTheme { Root() } }
+        setContent {
+            FileBrowserTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() }
+            }
+        }
     }
 }
 
@@ -95,8 +148,8 @@ fun Root() {
             }
         })
         if (android.os.Build.VERSION.SDK_INT < 30) {
-            val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+            val launcher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
             ) { granted = true }
             LaunchedEffect(Unit) {
                 launcher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
@@ -125,59 +178,115 @@ fun PermissionScreen(onRequest: () -> Unit) {
     }
 }
 
+private data class Dest(val depth: Int, val screen: Screen?, val tab: Int)
+
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    val state = remember { AppState() }
+    val state = remember { AppState(ctx) }
     val recents = remember { RecentStore(ctx) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val top = state.stack.lastOrNull()
 
-    BackHandler(enabled = state.stack.isNotEmpty() || state.tab != 0) {
+    LaunchedEffect(drawerState.currentValue) {
+        if (drawerState.currentValue == DrawerValue.Open) state.volumes = detectVolumes(ctx)
+    }
+    LaunchedEffect(state.tab, state.stack.size) { state.selected.clear() }
+
+    BackHandler(
+        enabled = drawerState.isOpen || state.selected.isNotEmpty() || state.stack.isNotEmpty() || state.tab != 0
+    ) {
         when {
-            state.stack.isNotEmpty() -> state.stack.removeAt(state.stack.lastIndex)
-            state.tab == 1 && state.dir != storageRoot && state.dir.parentFile != null ->
-                state.dir = state.dir.parentFile!!
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            state.selected.isNotEmpty() -> state.selected.clear()
+            top is Screen.FilePicker || top is Screen.FolderPicker -> {
+                val root = state.volumeOf(state.pickDir).root
+                if (state.pickDir.path != root.path && state.pickDir.parentFile != null)
+                    state.pickDir = state.pickDir.parentFile!!
+                else state.pop()
+            }
+            state.stack.isNotEmpty() -> state.pop()
+            state.tab == 1 && state.dir.path != state.volumeOf(state.dir).root.path &&
+                state.dir.parentFile != null -> state.dir = state.dir.parentFile!!
             else -> state.tab = 0
         }
     }
 
-    val top = state.stack.lastOrNull()
-    if (top != null) {
-        when (top) {
-            is Screen.CategoryList -> CategoryScreen(state, recents, top.category)
-            is Screen.Search -> SearchScreen(state, recents, top.root)
-            is Screen.ImageView -> ImageViewer(state, top.files, top.index)
-            is Screen.TextView -> TextViewer(state, top.file)
-            is Screen.PdfView -> PdfViewer(state, top.file)
-            is Screen.MediaView -> MediaViewer(state, top.file)
-            is Screen.ZipView -> ZipViewer(state, top.file)
-        }
-        return
+    fun go(tab: Int, dir: File? = null) {
+        state.stack.clear(); state.selected.clear()
+        state.tab = tab
+        if (dir != null) state.dir = dir
+        scope.launch { drawerState.close() }
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(state.tab == 0, { state.tab = 0 },
-                    { Icon(Icons.Filled.Home, null) }, label = { Text("Start") })
-                NavigationBarItem(state.tab == 1, { state.tab = 1 },
-                    { Icon(Icons.Filled.FolderOpen, null) }, label = { Text("Dateien") })
-                NavigationBarItem(state.tab == 2, { state.tab = 2 },
-                    { Icon(Icons.Filled.SwapHoriz, null) }, label = { Text("Konverter") })
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = top == null,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text("Files", Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                NavigationDrawerItem({ Text("Start") }, top == null && state.tab == 0, { go(0) },
+                    Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Filled.Home, null) })
+                NavigationDrawerItem({ Text("Konverter") }, top == null && state.tab == 2, { go(2) },
+                    Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Filled.SwapHoriz, null) })
+                HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
+                Text("Speicher", Modifier.padding(horizontal = 28.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.volumes.forEachIndexed { i, v ->
+                    NavigationDrawerItem(
+                        { Text(v.name) },
+                        top == null && state.tab == 1 && state.volumeOf(state.dir).root.path == v.root.path,
+                        { go(1, v.root) },
+                        Modifier.padding(horizontal = 12.dp),
+                        icon = { Icon(if (i == 0) Icons.Filled.PhoneAndroid else Icons.Filled.SdCard, null) },
+                    )
+                }
             }
-        }
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            when (state.tab) {
-                0 -> HomeScreen(state, recents)
-                1 -> BrowserScreen(state, recents)
-                else -> ConvertScreen(state)
+        },
+    ) {
+        val dest = Dest(state.stack.size, top, state.tab)
+        val onMenu: () -> Unit = { scope.launch { drawerState.open() } }
+        AnimatedContent(
+            targetState = dest,
+            transitionSpec = {
+                when {
+                    targetState.depth > initialState.depth ->
+                        (slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(280))) togetherWith
+                            (slideOutHorizontally(tween(280)) { -it / 6 } + fadeOut(tween(200)))
+                    targetState.depth < initialState.depth ->
+                        (slideInHorizontally(tween(280)) { -it / 6 } + fadeIn(tween(280))) togetherWith
+                            (slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(200)))
+                    else -> fadeIn(tween(260)) togetherWith fadeOut(tween(160))
+                }
+            },
+            label = "nav",
+        ) { d ->
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                when (val s = d.screen) {
+                    null -> when (d.tab) {
+                        0 -> HomeScreen(state, recents, onMenu)
+                        1 -> BrowserScreen(state, recents, onMenu)
+                        else -> ConvertScreen(state, onMenu)
+                    }
+                    is Screen.CategoryList -> CategoryScreen(state, recents, s.category)
+                    is Screen.Search -> SearchScreen(state, recents, s.root)
+                    is Screen.ImageView -> ImageViewer(state, s.files, s.index)
+                    is Screen.TextView -> TextViewer(state, s.file)
+                    is Screen.PdfView -> PdfViewer(state, s.file)
+                    is Screen.MediaView -> MediaViewer(state, s.file)
+                    is Screen.ZipView -> ZipViewer(state, s.file)
+                    is Screen.FilePicker -> FilePickerScreen(state, s.tool)
+                    Screen.FolderPicker -> FolderPickerScreen(state)
+                }
             }
         }
     }
 }
 
 /** Opens a file in the matching built-in viewer. */
-fun openFile(ctx: android.content.Context, state: AppState, recents: RecentStore, f: File, siblings: List<File> = listOf(f)) {
+fun openFile(ctx: Context, state: AppState, recents: RecentStore, f: File, siblings: List<File> = listOf(f)) {
     recents.add(f)
     when {
         f.ext in IMAGE_EXT -> {
