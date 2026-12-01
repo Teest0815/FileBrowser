@@ -267,8 +267,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         val uri = i.data
         if (uri != null) {
             val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
-            val supported = f != null && (f.ext in IMAGE_EXT || f.ext in VIDEO_EXT || f.ext in AUDIO_EXT ||
-                f.ext in TEXT_EXT || f.ext == "pdf" || f.ext in ARCHIVE_EXT || f.ext in MODEL_EXT)
+            val supported = f != null && kindOf(f) != Kind.Unknown
             if (f != null && supported) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
                 openFile(ctx, state, recents, f)
