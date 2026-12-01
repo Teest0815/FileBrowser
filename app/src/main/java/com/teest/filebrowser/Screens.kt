@@ -76,12 +76,18 @@ import java.io.File
 
 // ───────────────────────── Home ─────────────────────────
 
+private val storageAnimated = HashSet<String>()
+
 @Composable
 fun StorageCard(v: Volume, onClick: () -> Unit) {
     val (total, free) = remember(v) { storageInfo(v.root) }
     val used = total - free
-    var target by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(v) { delay(250); target = if (total > 0) used.toFloat() / total else 0f }
+    val ratio = if (total > 0) used.toFloat() / total else 0f
+    // the bar only fills up the first time; it must not restart when the card scrolls back into view
+    var target by remember { mutableFloatStateOf(if (v.root.path in storageAnimated) ratio else 0f) }
+    LaunchedEffect(v) {
+        if (v.root.path !in storageAnimated) { delay(250); target = ratio; storageAnimated.add(v.root.path) }
+    }
     val progress by animateFloatAsState(target, tween(1000), label = "storage")
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onClick),
@@ -115,7 +121,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
-                Appear(0, Modifier.animateItem()) {
+                Appear("vol:${v.root.path}", 0, Modifier.animateItem()) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }
                 }
             }
@@ -135,7 +141,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                     Category.entries.chunked(3).forEachIndexed { rowIdx, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEachIndexed { colIdx, c ->
-                                Appear(100 + rowIdx * 90 + colIdx * 45, Modifier.weight(1f)) {
+                                Appear("cat:${c.name}", 100 + rowIdx * 90 + colIdx * 45, Modifier.weight(1f)) {
                                     Card(
                                         Modifier.fillMaxWidth().clickable { state.stack.add(Screen.CategoryList(c)) },
                                         shape = RoundedCornerShape(16.dp),

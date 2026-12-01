@@ -30,9 +30,9 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun FileBrowserTheme(content: @Composable () -> Unit) {
+fun FileBrowserTheme(dark: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = if (dark) DarkColors else LightColors,
         content = content,
     )
 }

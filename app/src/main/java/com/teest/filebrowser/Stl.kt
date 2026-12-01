@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -281,7 +282,7 @@ fun StlViewer(state: AppState, file: File) {
     val result by produceState<Result<StlModel>?>(null, file) {
         value = withContext(Dispatchers.IO) { runCatching { parseStl(file) } }
     }
-    val dark = isSystemInDarkTheme()
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bgInt = if (dark) 0x14181D else 0xEEF1F6
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

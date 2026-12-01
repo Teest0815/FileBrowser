@@ -10,7 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -75,17 +78,18 @@ sealed interface Screen {
     data class MediaView(val file: File) : Screen
     data class ZipView(val file: File) : Screen
     data class StlView(val file: File) : Screen
+    data object Settings : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
 }
 
-class AppState(ctx: Context) {
+class AppState(ctx: Context, val settings: SettingsStore) {
     var volumes by mutableStateOf(detectVolumes(ctx))
     var tab by mutableIntStateOf(0)
     var dir by mutableStateOf(storageRoot)
     var version by mutableIntStateOf(0)
-    var showHidden by mutableStateOf(false)
-    var sort by mutableStateOf(SortMode.Name)
+    var showHidden by mutableStateOf(settings.showHidden)
+    var sort by mutableStateOf(settings.sort)
     val stack = mutableStateListOf<Screen>()
 
     // selection + clipboard
@@ -110,6 +114,7 @@ class AppState(ctx: Context) {
     // pins
     private val pinStore = PinStore(ctx)
     val pins = mutableStateListOf<File>().apply { addAll(pinStore.get()) }
+    fun savePins() = pinStore.set(pins.map { it.path })
     fun isPinned(f: File) = pins.any { it.path == f.path }
     fun togglePin(f: File) {
         if (isPinned(f)) pins.removeAll { it.path == f.path } else pins.add(f)
@@ -140,12 +145,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val settings = SettingsStore(this)
         enableEdgeToEdge()
         if (intent?.action == Intent.ACTION_VIEW) incoming = intent
         setContent {
-            FileBrowserTheme {
+            val dark = when (settings.themeMode) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+            }
+            // status/navigation bar icons must follow the app theme, not only the system theme
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                )
+                onDispose { }
+            }
+            FileBrowserTheme(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Root(incoming) { incoming = null }
+                    Root(settings, incoming) { incoming = null }
                 }
             }
         }
@@ -172,7 +193,7 @@ fun resolveIncoming(ctx: Context, uri: Uri, mime: String?): File? = runCatching 
 }.getOrNull()
 
 @Composable
-fun Root(incoming: Intent?, onConsumed: () -> Unit) {
+fun Root(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     var granted by remember { mutableStateOf(hasAllFilesAccess()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -203,7 +224,7 @@ fun Root(incoming: Intent?, onConsumed: () -> Unit) {
         }
         return
     }
-    App(incoming, onConsumed)
+    App(settings, incoming, onConsumed)
 }
 
 @Composable
@@ -227,9 +248,9 @@ fun PermissionScreen(onRequest: () -> Unit) {
 private data class Dest(val depth: Int, val screen: Screen?, val tab: Int)
 
 @Composable
-fun App(incoming: Intent?, onConsumed: () -> Unit) {
+fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
-    val state = remember { AppState(ctx).also { st -> st.exit = { ctx.findActivity()?.finish() } } }
+    val state = remember { AppState(ctx, settings).also { st -> st.exit = { ctx.findActivity()?.finish() } } }
     var opening by remember { mutableStateOf(incoming != null) }
     val recents = remember { RecentStore(ctx) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -257,6 +278,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
         if (drawerState.currentValue == DrawerValue.Open) state.volumes = detectVolumes(ctx)
     }
     LaunchedEffect(state.tab, state.stack.size) { state.selected.clear() }
+    LaunchedEffect(state.showHidden) { settings.showHidden = state.showHidden }
+    LaunchedEffect(state.sort) { settings.sort = state.sort }
 
     BackHandler(
         enabled = drawerState.isOpen || state.selected.isNotEmpty() || state.stack.isNotEmpty() || state.tab != 0
@@ -317,6 +340,11 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                             Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Filled.PushPin, null) })
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
+                NavigationDrawerItem({ Text("Einstellungen") }, top == Screen.Settings, {
+                    state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Settings)
+                    scope.launch { drawerState.close() }
+                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(Icons.Filled.Settings, null) })
             }
         },
     ) {
@@ -354,7 +382,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.TextView -> TextViewer(state, s.file)
                     is Screen.PdfView -> PdfViewer(state, s.file)
                     is Screen.MediaView -> MediaViewer(state, s.file)
-                    is Screen.ZipView -> ZipViewer(state, s.file)
+                    is Screen.ZipView -> ZipViewer(state, recents, s.file)
+                    Screen.Settings -> SettingsScreen(state, recents)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
                     Screen.FolderPicker -> FolderPickerScreen(state)
@@ -365,8 +394,11 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
 }
 
 /** Opens a file in the matching built-in viewer. */
-fun openFile(ctx: Context, state: AppState, recents: RecentStore, f: File, siblings: List<File> = listOf(f)) {
-    recents.add(f)
+fun openFile(
+    ctx: Context, state: AppState, recents: RecentStore, f: File,
+    siblings: List<File> = listOf(f), addRecent: Boolean = true,
+) {
+    if (addRecent) recents.add(f)
     when {
         f.ext in IMAGE_EXT -> {
             val imgs = siblings.filter { it.isFile && it.ext in IMAGE_EXT }.ifEmpty { listOf(f) }
@@ -377,6 +409,7 @@ fun openFile(ctx: Context, state: AppState, recents: RecentStore, f: File, sibli
         f.ext in VIDEO_EXT || f.ext in AUDIO_EXT -> state.stack.add(Screen.MediaView(f))
         f.ext in ARCHIVE_EXT -> state.stack.add(Screen.ZipView(f))
         f.ext in MODEL_EXT -> state.stack.add(Screen.StlView(f))
+        f.ext == "apk" -> installApk(ctx, f)
         else -> openExternally(ctx, f)
     }
 }

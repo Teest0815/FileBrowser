@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.Settings
 import android.os.StatFs
 import android.webkit.MimeTypeMap
 import androidx.compose.material.icons.Icons
@@ -44,7 +45,6 @@ enum class Category(val label: String, val icon: ImageVector, val color: Color, 
     Audio("Audio", Icons.Filled.MusicNote, Color(0xFFAB47BC), AUDIO_EXT),
     Documents("Dokumente", Icons.Filled.Description, Color(0xFF2F6FED), DOC_EXT),
     Archives("Archive", Icons.Filled.FolderZip, Color(0xFFFFA726), ARCHIVE_ALL_EXT),
-    Models("3D-Modelle", Icons.Filled.ViewInAr, Color(0xFF5C6BC0), MODEL_EXT),
     Apps("Apps", Icons.Filled.Android, Color(0xFF66BB6A), setOf("apk")),
 }
 
@@ -69,7 +69,7 @@ fun File.colorFor(): Color = when {
     ext in AUDIO_EXT -> Category.Audio.color
     ext == "pdf" -> Color(0xFFE53935)
     ext in ARCHIVE_ALL_EXT -> Category.Archives.color
-    ext in MODEL_EXT -> Category.Models.color
+    ext in MODEL_EXT -> Color(0xFF5C6BC0)
     ext == "apk" -> Category.Apps.color
     ext in DOC_EXT -> Category.Documents.color
     else -> Color(0xFF78909C)
@@ -210,6 +210,7 @@ class RecentStore(ctx: Context) {
     fun get(): List<File> =
         (prefs.getString("paths", "") ?: "").split('\n').filter { it.isNotBlank() }
             .map { File(it) }.filter { it.exists() }
+    fun clear() = prefs.edit().remove("paths").apply()
     fun add(f: File) {
         val list = (listOf(f.path) + get().map { it.path }).distinct().take(20)
         prefs.edit().putString("paths", list.joinToString("\n")).apply()
@@ -221,4 +222,23 @@ class PinStore(ctx: Context) {
     fun get(): List<File> =
         (prefs.getString("paths", "") ?: "").split('\n').filter { it.isNotBlank() }.map { File(it) }
     fun set(paths: List<String>) = prefs.edit().putString("paths", paths.joinToString("\n")).apply()
+}
+
+/** Starts the system package installer; asks for the "install unknown apps" permission first if needed. */
+fun installApk(ctx: Context, f: File) {
+    if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+        android.widget.Toast.makeText(ctx, "Bitte erlaube Files, Apps zu installieren – dann APK nochmal öffnen",
+            android.widget.Toast.LENGTH_LONG).show()
+        runCatching {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        return
+    }
+    val i = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uriFor(ctx, f), "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }
 }

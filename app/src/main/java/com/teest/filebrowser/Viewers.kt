@@ -81,6 +81,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -165,152 +172,6 @@ fun TextViewer(state: AppState, file: File) {
     }
 }
 
-// ───────────────────────── PDF ─────────────────────────
-
-private class PdfHolder(file: File) {
-    val pfd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    val renderer = PdfRenderer(pfd)
-    val mutex = Mutex()
-    fun close() { runCatching { renderer.close() }; runCatching { pfd.close() } }
-}
-
-/** Average colour along the page border – used so the viewer background blends with the document. */
-private fun edgeColor(b: Bitmap): Color {
-    var r = 0L; var g = 0L; var bl = 0L; var n = 0
-    val w = b.width; val h = b.height
-    fun add(x: Int, y: Int) {
-        val p = b.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1))
-        r += AColor.red(p); g += AColor.green(p); bl += AColor.blue(p); n++
-    }
-    val stepX = (w / 40).coerceAtLeast(1); val stepY = (h / 60).coerceAtLeast(1)
-    var x = 0
-    while (x < w) { add(x, 3); add(x, h - 4); x += stepX }
-    var y = 0
-    while (y < h) { add(3, y); add(w - 4, y); y += stepY }
-    if (n == 0) return Color.White
-    return Color(r / n / 255f, g / n / 255f, bl / n / 255f)
-}
-
-@Composable
-fun PdfViewer(state: AppState, file: File) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val holder = remember(file) { runCatching { PdfHolder(file) }.getOrNull() }
-    DisposableEffect(holder) { onDispose { holder?.close() } }
-
-    var docBg by remember { mutableStateOf<Color?>(null) }
-    val bg by animateColorAsState(docBg ?: MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
-    val fg = if (bg.luminance() < 0.5f) Color.White else Color.Black
-
-    // aspect ratio of page 1 – placeholder height for pages that are not rendered yet
-    val firstRatio by produceState(0.7f, holder) {
-        value = holder?.let { h ->
-            withContext(Dispatchers.IO) {
-                h.mutex.withLock {
-                    runCatching { h.renderer.openPage(0).use { it.width.toFloat() / it.height } }.getOrDefault(0.7f)
-                }
-            }
-        } ?: 0.7f
-    }
-
-    var zoom by remember { mutableFloatStateOf(1f) }
-    val hScroll = rememberScrollState()
-
-    Scaffold(
-        containerColor = bg,
-        topBar = {
-            BackTopBar(file.name, { pop(state) }, containerColor = bg, contentColor = fg) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
-        },
-    ) { pad ->
-        if (holder == null) {
-            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("PDF konnte nicht geöffnet werden", color = fg)
-                    Button({ openExternally(ctx, file) }, Modifier.padding(top = 12.dp)) { Text("Extern öffnen") }
-                }
-            }
-        } else {
-            BoxWithConstraints(
-                Modifier.padding(pad).fillMaxSize()
-                    // pinch to zoom: observed before the list sees it, only consumes two-finger gestures
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } >= 2) {
-                                    val zc = event.calculateZoom()
-                                    val c = event.calculateCentroid(useCurrent = true)
-                                    val old = zoom
-                                    val nz = (old * zc).coerceIn(1f, 5f)
-                                    if (zc != 1f && nz != old && c.isSpecified) {
-                                        val target = (hScroll.value + c.x) * (nz / old) - c.x
-                                        zoom = nz
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            hScroll.scrollTo(target.roundToInt().coerceAtLeast(0))
-                                        }
-                                    }
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = {
-                            if (zoom > 1.2f) { zoom = 1f; scope.launch { hScroll.scrollTo(0) } } else zoom = 2.5f
-                        })
-                    },
-            ) {
-                val viewW = maxWidth
-                val renderW = (with(LocalDensity.current) { viewW.roundToPx() } * 1.75f).toInt().coerceIn(600, 2200)
-                Box(Modifier.fillMaxSize().horizontalScroll(hScroll)) {
-                    // the column is as wide as the screen times the zoom factor -> pages always fit the width
-                    LazyColumn(Modifier.width(viewW * zoom).fillMaxHeight()) {
-                        itemsIndexed(List(holder.renderer.pageCount) { it }) { _, index ->
-                            Column {
-                                PdfPage(holder, index, renderW, firstRatio) { if (index == 0) docBg = it }
-                                HorizontalDivider(color = fg.copy(alpha = 0.08f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PdfPage(holder: PdfHolder, index: Int, renderW: Int, placeholderRatio: Float, onFirstPage: (Color) -> Unit) {
-    val bmp by produceState<Bitmap?>(null, index, renderW) {
-        val b = withContext(Dispatchers.IO) {
-            holder.mutex.withLock {
-                runCatching {
-                    holder.renderer.openPage(index).use { p ->
-                        val s = renderW.toFloat() / p.width
-                        val out = Bitmap.createBitmap(renderW, (p.height * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        out.eraseColor(AColor.WHITE)
-                        p.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        out
-                    }
-                }.getOrNull()
-            }
-        }
-        value = b
-        if (index == 0 && b != null) onFirstPage(withContext(Dispatchers.Default) { edgeColor(b) })
-    }
-    val b = bmp
-    if (b == null) {
-        Box(Modifier.fillMaxWidth().aspectRatio(placeholderRatio), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-    } else {
-        Image(b.asImageBitmap(), "Seite ${index + 1}", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
-    }
-}
-
 // ───────────────────────── Audio / Video ─────────────────────────
 
 @Composable
@@ -341,9 +202,28 @@ fun MediaViewer(state: AppState, file: File) {
 
 // ───────────────────────── ZIP ─────────────────────────
 
+private class ZipItem(val name: String, val path: String, val isDir: Boolean, val size: Long)
+
+/** Extracts one entry into the cache (zip-slip safe) and returns the file. */
+private fun extractEntry(ctx: android.content.Context, zip: File, entryPath: String): File? {
+    val dir = File(ctx.cacheDir, "zip/${zip.name.hashCode()}_${zip.length()}").also { it.mkdirs() }
+    val out = File(dir, entryPath)
+    if (!out.canonicalPath.startsWith(dir.canonicalPath + File.separator)) return null
+    if (out.exists() && out.length() > 0) return out
+    out.parentFile?.mkdirs()
+    ZipFile(zip).use { z ->
+        val e = z.getEntry(entryPath) ?: return null
+        z.getInputStream(e).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+    }
+    return out
+}
+
 @Composable
-fun ZipViewer(state: AppState, file: File) {
+fun ZipViewer(state: AppState, recents: RecentStore, file: File) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var prefix by remember { mutableStateOf("") } // current folder inside the archive, "" or "a/b/"
+    var busy by remember { mutableStateOf(false) }
     val entries by produceState<List<Pair<String, Long>>?>(null, file) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -351,9 +231,25 @@ fun ZipViewer(state: AppState, file: File) {
             }.getOrNull() ?: emptyList()
         }
     }
+    val items = remember(entries, prefix) {
+        val folders = LinkedHashSet<String>()
+        val files = ArrayList<ZipItem>()
+        for ((n, sz) in entries.orEmpty()) {
+            if (!n.startsWith(prefix) || n == prefix) continue
+            val rest = n.substring(prefix.length)
+            val slash = rest.indexOf('/')
+            if (slash >= 0) folders.add(rest.substring(0, slash)) else files.add(ZipItem(rest, n, false, sz))
+        }
+        folders.sorted().map { ZipItem(it, prefix + it + "/", true, 0) } + files.sortedBy { it.name.lowercase() }
+    }
+    fun up() { prefix = prefix.trimEnd('/').substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } }
+
+    BackHandler(enabled = prefix.isNotEmpty()) { up() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar(file.name, { pop(state) }) },
+        topBar = { BackTopBar(if (prefix.isEmpty()) file.name else prefix.trimEnd('/').substringAfterLast('/'),
+            { if (prefix.isNotEmpty()) up() else state.pop() }) },
         bottomBar = {
             Button(
                 {
@@ -362,22 +258,44 @@ fun ZipViewer(state: AppState, file: File) {
                     toast(ctx, if (ok) "Entpackt nach ${target.name}" else "Entpacken fehlgeschlagen")
                     state.refresh()
                 },
-                Modifier.fillMaxWidth().padding(16.dp),
-            ) { Text("Hier entpacken") }
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            ) { Text("Alles hier entpacken") }
         },
     ) { pad ->
-        val list = entries
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (list == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (entries == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else if (items.isEmpty()) Text("Leer", Modifier.align(Alignment.Center),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(list) { _, (name, size) ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(name, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
-                        if (!name.endsWith("/")) Text(formatSize(size), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall)
+                items(items, key = { it.path }) { item ->
+                    Row(
+                        Modifier.animateItem().fillMaxWidth().clickable(enabled = !busy) {
+                            if (item.isDir) prefix = item.path
+                            else {
+                                busy = true
+                                scope.launch {
+                                    val out = withContext(Dispatchers.IO) { runCatching { extractEntry(ctx, file, item.path) }.getOrNull() }
+                                    busy = false
+                                    if (out == null) toast(ctx, "Datei konnte nicht gelesen werden")
+                                    else openFile(ctx, state, recents, out, listOf(out), addRecent = false)
+                                }
+                            }
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        // a not-yet-extracted entry only needs its name for the icon
+                        FileIcon(if (item.isDir) File("/") else File(item.name))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+                            Text(if (item.isDir) "Ordner" else formatSize(item.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }
 }

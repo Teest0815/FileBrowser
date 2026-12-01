@@ -80,7 +80,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     itemsIndexed(ConvertTool.entries.toList()) { i, c ->
-                        Appear(i * 60, Modifier.animateItem()) {
+                        Appear("tool:${c.name}", i * 60, Modifier.animateItem()) {
                             Card(
                                 Modifier.fillMaxWidth().clickable {
                                     state.convertTool = c; state.convertInputs = emptyList(); state.convertResults = emptyList()

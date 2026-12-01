@@ -72,11 +72,19 @@ import java.io.File
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
 
-/** Fades + slides its content in after [delayMs]; used for staggered entrances. */
+private val appeared = HashSet<String>()
+
+/**
+ * Fades + slides its content in after [delayMs]. Each [key] only animates the first time it is shown:
+ * items scrolled out of and back into a LazyColumn must not replay the entrance.
+ */
 @Composable
-fun Appear(delayMs: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(delayMs.toLong()); visible = true }
+fun Appear(key: String, delayMs: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var visible by remember { mutableStateOf(key in appeared) }
+    LaunchedEffect(Unit) {
+        if (!visible) { delay(delayMs.toLong()); visible = true }
+        appeared.add(key)
+    }
     AnimatedVisibility(
         visible,
         modifier,
