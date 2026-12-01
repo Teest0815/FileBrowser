@@ -287,9 +287,7 @@ fun StlViewer(state: AppState, file: File) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(file.name, { state.pop() }) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
+            BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {

@@ -89,8 +89,8 @@ sealed interface Screen {
 
 class AppState(ctx: Context, val settings: SettingsStore) {
     var volumes by mutableStateOf(detectVolumes(ctx))
-    // the home list starts below the storage cards; swiping down reveals them
-    val homeList = androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = volumes.size)
+    val homeList = androidx.compose.foundation.lazy.LazyListState()
+    var shortcutOpen by mutableStateOf(false)
     var tab by mutableIntStateOf(0)
     var dir by mutableStateOf(storageRoot)
     var version by mutableIntStateOf(0)
@@ -273,13 +273,14 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             if (f.exists()) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
                 if (f.isDirectory) { state.dir = f; state.tab = 1 }
-                else { openFile(ctx, state, recents, f); state.fromExternal = true }
+                else { openFile(ctx, state, recents, f); state.fromExternal = true; state.shortcutOpen = true }
             } else toast(ctx, "Datei nicht mehr vorhanden")
         } else if (uri != null) {
             val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
             val supported = f != null && kindOf(f) != Kind.Unknown
             if (f != null && supported) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
+                state.shortcutOpen = false
                 openFile(ctx, state, recents, f)
                 state.fromExternal = true
             } else toast(ctx, "Dateityp wird nicht unterstützt")
@@ -382,6 +383,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             },
             label = "nav",
         ) { d ->
+            androidx.compose.runtime.CompositionLocalProvider(LocalChromeless provides (state.shortcutOpen && state.stack.size <= 1)) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when (val s = d.screen) {
                     null -> when (d.tab) {
@@ -405,6 +407,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
                     Screen.FolderPicker -> FolderPickerScreen(state)
                 }
+            }
             }
         }
     }

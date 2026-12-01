@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -166,19 +167,22 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
         containerColor = Color.Black,
         topBar = {
             BackTopBar("${current.name}  (${page + 1}/${files.size})", { pop(state) }) {
-                IconButton({ turns[page] = pending - 1 }) { Icon(Icons.Filled.RotateLeft, "Nach links drehen") }
-                IconButton({ turns[page] = pending + 1 }) { Icon(Icons.Filled.RotateRight, "Nach rechts drehen") }
-                if (pending % 4 != 0 && canSave) {
-                    IconButton({
+                ViewerMenu(state, current) { close ->
+                    DropdownMenuItem({ Text("Nach links drehen") }, { turns[page] = pending - 1; close() },
+                        leadingIcon = { Icon(Icons.Filled.RotateLeft, null) })
+                    DropdownMenuItem({ Text("Nach rechts drehen") }, { turns[page] = pending + 1; close() },
+                        leadingIcon = { Icon(Icons.Filled.RotateRight, null) })
+                    if (pending % 4 != 0 && canSave) DropdownMenuItem({ Text("Drehung speichern") }, {
+                        close()
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { saveRotated(current, pending) }
                             if (ok) { turns[page] = 0; versions[page] = (versions[page] ?: 0) + 1; toast(ctx, "Drehung gespeichert") }
                             else toast(ctx, "Speichern nicht möglich")
                         }
-                    }) { Icon(Icons.Filled.Save, "Drehung speichern") }
+                    }, leadingIcon = { Icon(Icons.Filled.Save, null) })
+                    DropdownMenuItem({ Text("Hintergrund entfernen") }, { showBg = true; close() },
+                        leadingIcon = { Icon(Icons.Filled.AutoFixHigh, null) })
                 }
-                IconButton({ showBg = true }) { Icon(Icons.Filled.AutoFixHigh, "Hintergrund entfernen") }
-                IconButton({ shareFile(ctx, current) }) { Icon(Icons.Filled.Share, "Teilen") }
             }
         },
     ) { pad ->
@@ -262,8 +266,10 @@ fun TextViewer(state: AppState, file: File) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { pop(state) }) {
-                IconButton({ size = if (size >= 22f) 10f else size + 3f }) { Icon(Icons.Filled.TextFields, "Schriftgröße") }
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
+                ViewerMenu(state, file) { close ->
+                    DropdownMenuItem({ Text("Schriftgröße ändern") }, { size = if (size >= 22f) 10f else size + 3f; close() },
+                        leadingIcon = { Icon(Icons.Filled.TextFields, null) })
+                }
             }
         },
     ) { pad ->
@@ -340,9 +346,7 @@ fun MediaViewer(state: AppState, file: File) {
     Scaffold(
         containerColor = Color.Black,
         topBar = {
-            BackTopBar(file.name, { pop(state) }) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
+            BackTopBar(file.name, { pop(state) }) { ViewerMenu(state, file) }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {

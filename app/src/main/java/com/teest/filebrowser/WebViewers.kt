@@ -121,9 +121,7 @@ fun DocViewer(state: AppState, file: File) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(file.name, { state.pop() }) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
+            BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -147,8 +145,10 @@ fun WebFileViewer(state: AppState, file: File) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) {
-                IconButton({ state.stack.add(Screen.TextView(file)) }) { Icon(Icons.Filled.Code, "Quelltext") }
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
+                ViewerMenu(state, file) { close ->
+                    DropdownMenuItem({ Text("Quelltext anzeigen") }, { state.stack.add(Screen.TextView(file)); close() },
+                        leadingIcon = { Icon(Icons.Filled.Code, null) })
+                }
             }
         },
     ) { pad ->
@@ -196,9 +196,7 @@ fun EpubViewer(state: AppState, file: File) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(book?.getOrNull()?.title ?: file.name, { state.pop() }) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
+            BackTopBar(book?.getOrNull()?.title ?: file.name, { state.pop() }) { ViewerMenu(state, file) }
         },
         bottomBar = {
             val b = book?.getOrNull()
@@ -260,9 +258,7 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(file.name, { state.pop() }) {
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
-            }
+            BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
         },
         bottomBar = {
             val m = result?.getOrNull()?.first

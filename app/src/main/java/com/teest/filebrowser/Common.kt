@@ -101,6 +101,7 @@ fun BackTopBar(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     actions: @Composable () -> Unit = {},
 ) {
+    if (LocalChromeless.current) return
     TopAppBar(
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
@@ -112,6 +113,34 @@ fun BackTopBar(
             actionIconContentColor = contentColor,
         ),
     )
+}
+
+/** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */
+val LocalChromeless = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Three-dot menu used by all file viewers: viewer specific [extra] items first, then the common file actions. */
+@Composable
+fun ViewerMenu(state: AppState, file: File, extra: @Composable (close: () -> Unit) -> Unit = {}) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var shortcut by remember { mutableStateOf(false) }
+    if (shortcut) ShortcutDialog(file) { shortcut = false }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+        DropdownMenu(open, { open = false }) {
+            extra { open = false }
+            DropdownMenuItem({ Text("Teilen") }, { open = false; shareFile(ctx, file) })
+            DropdownMenuItem({ Text("Konvertieren …") }, { open = false; state.sendToConvert(listOf(file)) })
+            DropdownMenuItem({ Text("Als ZIP packen") }, {
+                open = false
+                val z = zipSingle(file)
+                toast(ctx, if (z != null) "Erstellt: ${z.name}" else "ZIP erstellen fehlgeschlagen")
+                state.refresh()
+            })
+            DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { open = false; shortcut = true })
+            DropdownMenuItem({ Text("Öffnen mit …") }, { open = false; openExternally(ctx, file) })
+        }
+    }
 }
 
 /** Top bar with the three-line menu button on the left. */

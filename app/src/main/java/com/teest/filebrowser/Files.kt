@@ -298,3 +298,14 @@ fun installApk(ctx: Context, f: File) {
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { ctx.startActivity(i) }
 }
+
+/** Packs one file into "<name>.zip" next to it. */
+fun zipSingle(f: File): File? = runCatching {
+    val out = uniqueFile(f.parentFile ?: storageRoot, f.nameWithoutExtension.ifEmpty { f.name } + ".zip")
+    java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { z ->
+        z.putNextEntry(java.util.zip.ZipEntry(f.name))
+        f.inputStream().use { it.copyTo(z) }
+        z.closeEntry()
+    }
+    out
+}.getOrNull()

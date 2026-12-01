@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -124,10 +125,10 @@ fun PdfViewer(state: AppState, file: File) {
         containerColor = bg,
         topBar = {
             BackTopBar(file.name, { state.pop() }, containerColor = bg, contentColor = fg) {
-                TextButton({ fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height }) {
-                    Text(fit.label, color = fg)
+                ViewerMenu(state, file) { close ->
+                    DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
+                        { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; close() })
                 }
-                IconButton({ shareFile(ctx, file) }) { Icon(Icons.Filled.Share, "Teilen") }
             }
         },
     ) { pad ->
