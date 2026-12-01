@@ -76,7 +76,11 @@ sealed interface Screen {
     data class TextView(val file: File) : Screen
     data class PdfView(val file: File) : Screen
     data class MediaView(val file: File) : Screen
-    data class ZipView(val file: File) : Screen
+    data class ArchiveView(val file: File) : Screen
+    data class DocView(val file: File) : Screen
+    data class EpubView(val file: File) : Screen
+    data class MailView(val file: File) : Screen
+    data class WebFileView(val file: File) : Screen
     data class StlView(val file: File) : Screen
     data object Settings : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
@@ -382,7 +386,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.TextView -> TextViewer(state, s.file)
                     is Screen.PdfView -> PdfViewer(state, s.file)
                     is Screen.MediaView -> MediaViewer(state, s.file)
-                    is Screen.ZipView -> ZipViewer(state, recents, s.file)
+                    is Screen.ArchiveView -> ArchiveViewer(state, recents, s.file)
+                    is Screen.DocView -> DocViewer(state, s.file)
+                    is Screen.EpubView -> EpubViewer(state, s.file)
+                    is Screen.MailView -> MailViewer(state, recents, s.file)
+                    is Screen.WebFileView -> WebFileViewer(state, s.file)
                     Screen.Settings -> SettingsScreen(state, recents)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
@@ -399,18 +407,22 @@ fun openFile(
     siblings: List<File> = listOf(f), addRecent: Boolean = true,
 ) {
     if (addRecent) recents.add(f)
-    when {
-        f.ext in IMAGE_EXT -> {
-            val imgs = siblings.filter { it.isFile && it.ext in IMAGE_EXT }.ifEmpty { listOf(f) }
+    when (kindOf(f)) {
+        Kind.Image -> {
+            val imgs = siblings.filter { it.isFile && kindOf(it) == Kind.Image }.ifEmpty { listOf(f) }
             state.stack.add(Screen.ImageView(imgs, imgs.indexOf(f).coerceAtLeast(0)))
         }
-        f.ext == "pdf" -> state.stack.add(Screen.PdfView(f))
-        f.ext in TEXT_EXT -> state.stack.add(Screen.TextView(f))
-        f.ext in VIDEO_EXT || f.ext in AUDIO_EXT -> state.stack.add(Screen.MediaView(f))
-        f.ext in ARCHIVE_EXT -> state.stack.add(Screen.ZipView(f))
-        f.ext in MODEL_EXT -> state.stack.add(Screen.StlView(f))
-        f.ext == "apk" -> installApk(ctx, f)
-        else -> openExternally(ctx, f)
+        Kind.Pdf -> state.stack.add(Screen.PdfView(f))
+        Kind.Text -> state.stack.add(Screen.TextView(f))
+        Kind.Media -> state.stack.add(Screen.MediaView(f))
+        Kind.Archive -> state.stack.add(Screen.ArchiveView(f))
+        Kind.Stl -> state.stack.add(Screen.StlView(f))
+        Kind.Apk -> installApk(ctx, f)
+        Kind.Doc -> state.stack.add(Screen.DocView(f))
+        Kind.Epub -> state.stack.add(Screen.EpubView(f))
+        Kind.Mail -> state.stack.add(Screen.MailView(f))
+        Kind.Web -> state.stack.add(Screen.WebFileView(f))
+        Kind.Unknown -> openExternally(ctx, f)
     }
 }
 

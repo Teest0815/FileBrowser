@@ -25,6 +25,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,45 +101,138 @@ private fun pop(state: AppState) = state.pop()
 
 // ───────────────────────── Images ─────────────────────────
 
+private fun imageSize(f: File): Pair<Int, Int>? {
+    if (f.ext in IMAGE_CUSTOM_EXT) return null
+    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { android.graphics.BitmapFactory.decodeFile(f.path, o) }
+    return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
+}
+
+/** Applies the quarter turns to the pixels (JPEG/PNG/WEBP only). Returns true on success. */
+private fun saveRotated(f: File, quarterTurns: Int): Boolean = runCatching {
+    val deg = ((quarterTurns % 4) + 4) % 4 * 90f
+    if (deg == 0f) return@runCatching true
+    val format = when (f.ext) {
+        "jpg", "jpeg" -> Bitmap.CompressFormat.JPEG
+        "png" -> Bitmap.CompressFormat.PNG
+        "webp" -> if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP
+        else -> return@runCatching false
+    }
+    var exifDeg = 0f
+    var flip = false
+    if (format == Bitmap.CompressFormat.JPEG) {
+        val exif = androidx.exifinterface.media.ExifInterface(f.path)
+        when (exif.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+            3 -> exifDeg = 180f
+            6 -> exifDeg = 90f
+            8 -> exifDeg = 270f
+            2 -> flip = true
+        }
+    }
+    val src = android.graphics.BitmapFactory.decodeFile(f.path) ?: return@runCatching false
+    val m = android.graphics.Matrix()
+    if (flip) m.postScale(-1f, 1f)
+    m.postRotate(exifDeg + deg)
+    val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    val tmp = File(f.parentFile, f.name + ".tmp")
+    tmp.outputStream().use { out.compress(format, 95, it) }
+    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+    if (format == Bitmap.CompressFormat.JPEG) {
+        runCatching {
+            val e = androidx.exifinterface.media.ExifInterface(f.path)
+            e.setAttribute(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, "1")
+            e.saveAttributes()
+        }
+    }
+    true
+}.getOrDefault(false)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewer(state: AppState, files: List<File>, start: Int) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = start) { files.size }
-    val current = files[pager.currentPage.coerceIn(0, files.lastIndex)]
+    val turns = remember { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
+    val versions = remember { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
+    val page = pager.currentPage.coerceIn(0, files.lastIndex)
+    val current = files[page]
+    val canSave = current.ext in setOf("jpg", "jpeg", "png", "webp") && current.canWrite()
+    val pending = turns[page] ?: 0
     Scaffold(
         containerColor = Color.Black,
         topBar = {
-            BackTopBar("${current.name}  (${pager.currentPage + 1}/${files.size})", { pop(state) }) {
+            BackTopBar("${current.name}  (${page + 1}/${files.size})", { pop(state) }) {
+                IconButton({ turns[page] = pending - 1 }) { Icon(Icons.Filled.RotateLeft, "Nach links drehen") }
+                IconButton({ turns[page] = pending + 1 }) { Icon(Icons.Filled.RotateRight, "Nach rechts drehen") }
+                if (pending % 4 != 0 && canSave) {
+                    IconButton({
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { saveRotated(current, pending) }
+                            if (ok) { turns[page] = 0; versions[page] = (versions[page] ?: 0) + 1; toast(ctx, "Drehung gespeichert") }
+                            else toast(ctx, "Speichern nicht möglich")
+                        }
+                    }) { Icon(Icons.Filled.Save, "Drehung speichern") }
+                }
                 IconButton({ shareFile(ctx, current) }) { Icon(Icons.Filled.Share, "Teilen") }
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.padding(pad).fillMaxSize()) { page ->
-            ZoomableImage(files[page])
+        HorizontalPager(pager, Modifier.padding(pad).fillMaxSize()) { p ->
+            ZoomableImage(files[p], turns[p] ?: 0, versions[p] ?: 0)
         }
     }
 }
 
 @Composable
-fun ZoomableImage(file: File) {
+fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
+    val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offX by remember { mutableFloatStateOf(0f) }
     var offY by remember { mutableFloatStateOf(0f) }
-    Box(
+    val custom = file.ext in IMAGE_CUSTOM_EXT
+    val bitmap by produceState<Bitmap?>(null, file, version) {
+        value = if (custom) withContext(Dispatchers.IO) { decodeCustomImage(file) } else null
+    }
+    val dims by produceState<Pair<Int, Int>?>(null, file, version) {
+        value = withContext(Dispatchers.IO) { imageSize(file) }
+    }
+    val angle by androidx.compose.animation.core.animateFloatAsState(
+        quarterTurns * 90f, androidx.compose.animation.core.tween(280), label = "rot")
+    androidx.compose.runtime.LaunchedEffect(quarterTurns) { scale = 1f; offX = 0f; offY = 0f }
+    BoxWithConstraints(
         Modifier.fillMaxSize().pointerInput(Unit) {
             detectTransformGestures { _, pan, zoom, _ ->
-                scale = (scale * zoom).coerceIn(1f, 6f)
+                scale = (scale * zoom).coerceIn(1f, 8f)
                 if (scale > 1f) { offX += pan.x; offY += pan.y } else { offX = 0f; offY = 0f }
             }
         },
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = file, contentDescription = file.name, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer(
-                scaleX = scale, scaleY = scale, translationX = offX, translationY = offY),
-        )
+        val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+        // while rotated by 90/270 degrees the image must shrink so it still fits the screen
+        val d = bitmap?.let { it.width to it.height } ?: dims
+        val oddness = (kotlin.math.abs(angle) / 90f) % 2f
+        val odd = if (oddness > 1f) 2f - oddness else oddness // 0 (upright) .. 1 (sideways)
+        val fitFull = if (d != null) {
+            val (iw, ih) = d.first.toFloat() to d.second.toFloat()
+            minOf(w / ih, h / iw) / minOf(w / iw, h / ih)
+        } else minOf(w / h, h / w)
+        val fit = 1f + (fitFull - 1f) * odd
+        val mod = Modifier.fillMaxSize().graphicsLayer(
+            scaleX = scale * fit, scaleY = scale * fit, translationX = offX, translationY = offY, rotationZ = angle)
+        val bm = bitmap
+        if (custom) {
+            if (bm != null) Image(bm.asImageBitmap(), file.name, mod, contentScale = ContentScale.Fit)
+            else if (dims == null && bitmap == null) CircularProgressIndicator()
+        } else {
+            AsyncImage(
+                model = coil.request.ImageRequest.Builder(ctx).data(file)
+                    .setParameter("v", version, memoryCacheKey = version.toString())
+                    .diskCachePolicy(coil.request.CachePolicy.DISABLED).build(),
+                contentDescription = file.name, contentScale = ContentScale.Fit, modifier = mod,
+            )
+        }
     }
 }
 
@@ -143,12 +242,16 @@ fun ZoomableImage(file: File) {
 fun TextViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
     var size by remember { mutableFloatStateOf(13f) }
-    val content by produceState<String?>(null, file) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val content by produceState<androidx.compose.ui.text.AnnotatedString?>(null, file, dark) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                file.inputStream().use { it.readNBytes(2 * 1024 * 1024).toString(Charsets.UTF_8) } +
-                    if (file.length() > 2 * 1024 * 1024) "\n\n… (Datei gekürzt, nur die ersten 2 MB werden angezeigt)" else ""
-            }.getOrElse { "Datei konnte nicht gelesen werden." }
+                val raw = file.inputStream().use { it.readNBytes(2 * 1024 * 1024).toString(Charsets.UTF_8) }
+                val hl = highlightFor(file, raw, dark)
+                if (file.length() > 2 * 1024 * 1024)
+                    androidx.compose.ui.text.buildAnnotatedString { append(hl); append("\n\n… (Datei gekürzt, nur die ersten 2 MB werden angezeigt)") }
+                else hl
+            }.getOrElse { androidx.compose.ui.text.AnnotatedString("Datei konnte nicht gelesen werden.") }
         }
     }
     Scaffold(
@@ -163,9 +266,19 @@ fun TextViewer(state: AppState, file: File) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val c = content
             if (c == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else SelectionContainer {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(c, fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.4f).sp)
+            else {
+                val lines = remember(c) { c.text.count { it == '\n' } + 1 }
+                val gutter = remember(lines) { (1..lines).joinToString("\n") }
+                val style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.4f).sp,
+                    color = MaterialTheme.colorScheme.onBackground)
+                Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                    Text(gutter, Modifier.padding(horizontal = 8.dp), style = style.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Text(c, Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp), style = style, softWrap = false)
+                    }
                 }
             }
         }
@@ -175,16 +288,51 @@ fun TextViewer(state: AppState, file: File) {
 // ───────────────────────── Audio / Video ─────────────────────────
 
 @Composable
+private fun MidiPlayer(file: File) {
+    val ctx = LocalContext.current
+    val mp = remember(file) {
+        runCatching {
+            android.media.MediaPlayer().apply { setDataSource(file.path); prepare(); start() }
+        }.getOrNull()
+    }
+    var playing by remember { mutableStateOf(true) }
+    var pos by remember { mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(mp) {
+        while (mp != null) {
+            runCatching { pos = mp.currentPosition.toFloat(); playing = mp.isPlaying }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    DisposableEffect(mp) { onDispose { runCatching { mp?.release() } } }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (mp == null) {
+            Text("Diese Audiodatei kann nicht abgespielt werden.", color = Color.White)
+            Button({ openExternally(ctx, file) }, Modifier.padding(top = 16.dp)) { Text("Mit anderer App öffnen") }
+        } else {
+            val total = runCatching { mp.duration.toFloat() }.getOrDefault(1f).coerceAtLeast(1f)
+            Icon(Icons.Filled.MusicNote, null, Modifier.size(96.dp), tint = Color.White)
+            androidx.compose.material3.Slider(pos.coerceIn(0f, total), { pos = it; runCatching { mp.seekTo(it.toInt()) } },
+                valueRange = 0f..total, modifier = Modifier.padding(top = 24.dp))
+            IconButton({ runCatching { if (mp.isPlaying) mp.pause() else mp.start() }; playing = !playing }) {
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", Modifier.size(48.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
 fun MediaViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
+    val midi = file.ext in MIDI_EXT
     val player = remember(file) {
-        ExoPlayer.Builder(ctx).build().apply {
+        if (midi) null else ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
             prepare()
             playWhenReady = true
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player) { onDispose { player?.release() } }
     Scaffold(
         containerColor = Color.Black,
         topBar = {
@@ -193,109 +341,12 @@ fun MediaViewer(state: AppState, file: File) {
             }
         },
     ) { pad ->
-        AndroidView(
-            factory = { c -> PlayerView(c).apply { this.player = player; useController = true; controllerShowTimeoutMs = 0 } },
-            modifier = Modifier.padding(pad).fillMaxSize(),
-        )
-    }
-}
-
-// ───────────────────────── ZIP ─────────────────────────
-
-private class ZipItem(val name: String, val path: String, val isDir: Boolean, val size: Long)
-
-/** Extracts one entry into the cache (zip-slip safe) and returns the file. */
-private fun extractEntry(ctx: android.content.Context, zip: File, entryPath: String): File? {
-    val dir = File(ctx.cacheDir, "zip/${zip.name.hashCode()}_${zip.length()}").also { it.mkdirs() }
-    val out = File(dir, entryPath)
-    if (!out.canonicalPath.startsWith(dir.canonicalPath + File.separator)) return null
-    if (out.exists() && out.length() > 0) return out
-    out.parentFile?.mkdirs()
-    ZipFile(zip).use { z ->
-        val e = z.getEntry(entryPath) ?: return null
-        z.getInputStream(e).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-    }
-    return out
-}
-
-@Composable
-fun ZipViewer(state: AppState, recents: RecentStore, file: File) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var prefix by remember { mutableStateOf("") } // current folder inside the archive, "" or "a/b/"
-    var busy by remember { mutableStateOf(false) }
-    val entries by produceState<List<Pair<String, Long>>?>(null, file) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                ZipFile(file).use { z -> z.entries().asSequence().map { it.name to it.size }.toList() }
-            }.getOrNull() ?: emptyList()
-        }
-    }
-    val items = remember(entries, prefix) {
-        val folders = LinkedHashSet<String>()
-        val files = ArrayList<ZipItem>()
-        for ((n, sz) in entries.orEmpty()) {
-            if (!n.startsWith(prefix) || n == prefix) continue
-            val rest = n.substring(prefix.length)
-            val slash = rest.indexOf('/')
-            if (slash >= 0) folders.add(rest.substring(0, slash)) else files.add(ZipItem(rest, n, false, sz))
-        }
-        folders.sorted().map { ZipItem(it, prefix + it + "/", true, 0) } + files.sortedBy { it.name.lowercase() }
-    }
-    fun up() { prefix = prefix.trimEnd('/').substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } }
-
-    BackHandler(enabled = prefix.isNotEmpty()) { up() }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar(if (prefix.isEmpty()) file.name else prefix.trimEnd('/').substringAfterLast('/'),
-            { if (prefix.isNotEmpty()) up() else state.pop() }) },
-        bottomBar = {
-            Button(
-                {
-                    val target = uniqueFile(file.parentFile ?: storageRoot, file.nameWithoutExtension)
-                    val ok = runCatching { file.inputStream().use { extractZip(it, target) } }.isSuccess
-                    toast(ctx, if (ok) "Entpackt nach ${target.name}" else "Entpacken fehlgeschlagen")
-                    state.refresh()
-                },
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-            ) { Text("Alles hier entpacken") }
-        },
-    ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (entries == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else if (items.isEmpty()) Text("Leer", Modifier.align(Alignment.Center),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else LazyColumn(Modifier.fillMaxSize()) {
-                items(items, key = { it.path }) { item ->
-                    Row(
-                        Modifier.animateItem().fillMaxWidth().clickable(enabled = !busy) {
-                            if (item.isDir) prefix = item.path
-                            else {
-                                busy = true
-                                scope.launch {
-                                    val out = withContext(Dispatchers.IO) { runCatching { extractEntry(ctx, file, item.path) }.getOrNull() }
-                                    busy = false
-                                    if (out == null) toast(ctx, "Datei konnte nicht gelesen werden")
-                                    else openFile(ctx, state, recents, out, listOf(out), addRecent = false)
-                                }
-                            }
-                        }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        // a not-yet-extracted entry only needs its name for the icon
-                        FileIcon(if (item.isDir) File("/") else File(item.name))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.name, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
-                            Text(if (item.isDir) "Ordner" else formatSize(item.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            if (player == null) MidiPlayer(file)
+            else AndroidView(
+                factory = { c -> PlayerView(c).apply { this.player = player; useController = true; controllerShowTimeoutMs = 0 } },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

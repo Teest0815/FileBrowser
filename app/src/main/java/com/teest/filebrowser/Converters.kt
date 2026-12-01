@@ -23,7 +23,7 @@ enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<St
     PdfToImages("PDF → Bilder", "Jede Seite als PNG", setOf("pdf")),
     TextToPdf("Text → PDF", "Textdateien als PDF", TEXT_EXT),
     ZipCreate("ZIP erstellen", "Dateien komprimieren", null),
-    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", ARCHIVE_EXT),
+    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", ARCHIVE_ALL_EXT),
 }
 
 val defaultExportDir: File get() = File(storageRoot, "Download/FileBrowser")
@@ -31,7 +31,7 @@ val defaultExportDir: File get() = File(storageRoot, "Download/FileBrowser")
 fun toolFor(f: File): ConvertTool = when {
     f.ext in IMAGE_EXT -> ConvertTool.ImageFormat
     f.ext == "pdf" -> ConvertTool.PdfToImages
-    f.ext in ARCHIVE_EXT -> ConvertTool.ZipExtract
+    f.ext in ARCHIVE_ALL_EXT -> ConvertTool.ZipExtract
     f.ext in TEXT_EXT -> ConvertTool.TextToPdf
     else -> ConvertTool.ZipCreate
 }
@@ -49,6 +49,10 @@ private fun baseName(n: String) = n.substringBeforeLast('.', n)
 private fun decodeBitmap(ctx: Context, uri: Uri, maxSide: Int = 2400): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 && uri.scheme == "file") {
+        val f = File(uri.path!!)
+        if (f.ext in IMAGE_CUSTOM_EXT) return decodeCustomImage(f)
+    }
     var sample = 1
     while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) sample *= 2
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -162,7 +166,8 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
 
         ConvertTool.ZipExtract -> for (u in uris) {
             val dir = uniqueFile(out, baseName(displayName(ctx, u)))
-            ctx.contentResolver.openInputStream(u)?.use { extractZip(it, dir) }
+            if (u.scheme == "file") extractArchiveAll(File(u.path!!), dir)
+            else ctx.contentResolver.openInputStream(u)?.use { extractZip(it, dir) }
             results += dir
         }
     }

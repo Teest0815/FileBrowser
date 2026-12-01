@@ -17,6 +17,11 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,17 +32,32 @@ import java.util.Date
 import kotlin.math.log10
 import kotlin.math.pow
 
-val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
-val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov", "m4v")
-val AUDIO_EXT = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus")
+// formats Android / Coil can decode on their own (avif needs Android 12+, heic Android 9+)
+val IMAGE_NATIVE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "ico", "svg", "wbmp")
+// formats decoded by the app itself (ImageDecoders.kt)
+val IMAGE_CUSTOM_EXT = setOf("tga", "targa", "tif", "tiff", "psd", "dds", "pbm", "pgm", "ppm", "pcx", "xbm", "ras")
+val IMAGE_EXT = IMAGE_NATIVE_EXT + IMAGE_CUSTOM_EXT
+val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp", "avi", "mov", "m4v", "ts")
+val MIDI_EXT = setOf("mid", "midi", "imy", "ota")
+val AUDIO_EXT = setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "opus", "3ga", "amr", "mka") + MIDI_EXT
 val MODEL_EXT = setOf("stl")
-val ARCHIVE_EXT = setOf("zip", "jar")
-val ARCHIVE_ALL_EXT = ARCHIVE_EXT + setOf("rar", "7z", "tar", "gz")
+val WORD_EXT = setOf("doc", "docx", "docm", "dot", "dotm", "dotx")
+val PPT_EXT = setOf("ppt", "pptx", "pptm", "pot", "potm", "potx", "pps", "ppsx", "ppsm")
+val XLS_EXT = setOf("xls", "xlsx", "xlsm", "xlt", "xltm", "xltx")
+val CSV_EXT = setOf("csv", "tsv", "psv", "ssv")
+val OFFICE_EXT = WORD_EXT + PPT_EXT + XLS_EXT + CSV_EXT + setOf("rtf", "xps", "oxps")
+val MOBI_EXT = setOf("mobi", "azw", "azw3", "pdb")
+val EBOOK_EXT = MOBI_EXT + "epub"
+val MAIL_EXT = setOf("eml", "emlx", "msg", "oft")
+val WEB_EXT = setOf("htm", "html", "xhtml")
+val ARCHIVE_EXT = setOf("zip", "jar", "cbz") // plain zip containers
+val ARCHIVE_ALL_EXT = ARCHIVE_EXT + setOf("rar", "cbr", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "z")
 val TEXT_EXT = setOf(
-    "txt", "md", "log", "json", "xml", "csv", "html", "htm", "css", "js", "ts", "kt", "java",
-    "py", "c", "h", "cpp", "sh", "yml", "yaml", "ini", "conf", "properties", "gradle", "sql", "tsv"
+    "txt", "cfg", "conf", "log", "md", "json", "xml", "plist", "css", "js", "mjs", "ts", "kt", "kts",
+    "java", "py", "c", "h", "cpp", "cc", "hpp", "cs", "sh", "bash", "yml", "yaml", "ini", "properties", "gradle",
+    "sql", "lua", "mk", "m", "php", "ps1", "r", "swift", "vb", "go", "rs", "rb", "dart", "toml", "bat", "pl", "tsx", "jsx",
 )
-val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf") + TEXT_EXT
+val DOC_EXT = setOf("pdf", "odt", "ods", "odp") + OFFICE_EXT + EBOOK_EXT + MAIL_EXT + WEB_EXT + TEXT_EXT
 
 enum class Category(val label: String, val icon: ImageVector, val color: Color, val exts: Set<String>) {
     Images("Bilder", Icons.Filled.Image, Color(0xFF26A69A), IMAGE_EXT),
@@ -50,6 +70,37 @@ enum class Category(val label: String, val icon: ImageVector, val color: Color, 
 
 val File.ext: String get() = extension.lowercase()
 
+fun File.isMail() = ext in MAIL_EXT || name.equals("winmail.dat", ignoreCase = true)
+
+/** MPEG transport streams start with the sync byte 0x47 every 188 bytes; TypeScript files are text. */
+fun File.looksLikeMpegTs(): Boolean = runCatching {
+    inputStream().use { i ->
+        val b = ByteArray(189)
+        i.read(b) == 189 && b[0] == 0x47.toByte() && b[188] == 0x47.toByte()
+    }
+}.getOrDefault(false)
+
+enum class Kind { Image, Pdf, Text, Media, Archive, Stl, Apk, Doc, Epub, Mail, Web, Unknown }
+
+fun kindOf(f: File): Kind {
+    val e = f.ext
+    return when {
+        e == "ts" -> if (f.looksLikeMpegTs()) Kind.Media else Kind.Text
+        e in IMAGE_EXT -> Kind.Image
+        e == "pdf" -> Kind.Pdf
+        e == "apk" -> Kind.Apk
+        e in MODEL_EXT -> Kind.Stl
+        e in VIDEO_EXT || e in AUDIO_EXT -> Kind.Media
+        e in ARCHIVE_ALL_EXT -> Kind.Archive
+        e == "epub" -> Kind.Epub
+        e in OFFICE_EXT || e in MOBI_EXT -> Kind.Doc
+        f.isMail() -> Kind.Mail
+        e in WEB_EXT -> Kind.Web
+        e in TEXT_EXT -> Kind.Text
+        else -> Kind.Unknown
+    }
+}
+
 fun File.iconFor(): ImageVector = when {
     ext in IMAGE_EXT -> Icons.Filled.Image
     ext in VIDEO_EXT -> Icons.Filled.Videocam
@@ -57,6 +108,11 @@ fun File.iconFor(): ImageVector = when {
     ext == "pdf" -> Icons.Filled.PictureAsPdf
     ext in ARCHIVE_ALL_EXT -> Icons.Filled.FolderZip
     ext in MODEL_EXT -> Icons.Filled.ViewInAr
+    ext in PPT_EXT -> Icons.Filled.Slideshow
+    ext in XLS_EXT || ext in CSV_EXT -> Icons.Filled.TableChart
+    ext in EBOOK_EXT -> Icons.Filled.MenuBook
+    isMail() -> Icons.Filled.Email
+    ext in WEB_EXT -> Icons.Filled.Language
     ext == "apk" -> Icons.Filled.Android
     ext in TEXT_EXT -> Icons.Filled.Code
     ext in DOC_EXT -> Icons.Filled.Description

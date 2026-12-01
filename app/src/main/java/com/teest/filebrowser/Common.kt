@@ -219,13 +219,19 @@ fun PasteBar(state: AppState, target: File) {
     }
 }
 
+private fun hasThumbnail(f: File): Boolean = when (f.ext) {
+    "avif" -> android.os.Build.VERSION.SDK_INT >= 31
+    "heic", "heif" -> android.os.Build.VERSION.SDK_INT >= 28
+    else -> f.ext in IMAGE_NATIVE_EXT
+}
+
 @Composable
 fun FileIcon(f: File, size: Int = 44) {
     Box(
         Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(f.colorFor().copy(alpha = 0.15f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (f.isFile && f.ext in IMAGE_EXT) {
+        if (f.isFile && hasThumbnail(f)) {
             AsyncImage(f, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
         } else if (f.isDirectory) {
             Icon(Icons.Filled.Folder, null, tint = Color(0xFFFFB300), modifier = Modifier.size((size * 0.6).dp))
@@ -299,6 +305,8 @@ fun FileRow(
                 DropdownMenu(menu, { menu = false }) {
                     if (f.isFile) {
                         DropdownMenuItem({ Text("Öffnen mit …") }, { menu = false; openExternally(ctx, f) })
+                        if (f.ext == "apk" || f.ext in ARCHIVE_ALL_EXT)
+                            DropdownMenuItem({ Text("Als Archiv öffnen") }, { menu = false; state.stack.add(Screen.ArchiveView(f)) })
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
                         DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
                     }
