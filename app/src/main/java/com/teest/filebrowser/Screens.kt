@@ -119,7 +119,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         MainTopBar("Files", onMenu) {
             IconButton({ state.stack.add(Screen.Search(state.volumes[0].root)) }) { Icon(Icons.Filled.Search, "Suchen") }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp)) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
                 Appear("vol:${v.root.path}", 0, Modifier.animateItem()) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }

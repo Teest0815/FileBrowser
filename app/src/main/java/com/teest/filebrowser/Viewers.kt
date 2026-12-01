@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -159,6 +160,8 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
     val current = files[page]
     val canSave = current.ext in setOf("jpg", "jpeg", "png", "webp") && current.canWrite()
     val pending = turns[page] ?: 0
+    var showBg by remember { mutableStateOf(false) }
+    if (showBg) BgRemoveDialog(current, { showBg = false }, { state.refresh() })
     Scaffold(
         containerColor = Color.Black,
         topBar = {
@@ -174,6 +177,7 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
                         }
                     }) { Icon(Icons.Filled.Save, "Drehung speichern") }
                 }
+                IconButton({ showBg = true }) { Icon(Icons.Filled.AutoFixHigh, "Hintergrund entfernen") }
                 IconButton({ shareFile(ctx, current) }) { Icon(Icons.Filled.Share, "Teilen") }
             }
         },

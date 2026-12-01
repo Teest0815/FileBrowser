@@ -89,6 +89,8 @@ sealed interface Screen {
 
 class AppState(ctx: Context, val settings: SettingsStore) {
     var volumes by mutableStateOf(detectVolumes(ctx))
+    // the home list starts below the storage cards; swiping down reveals them
+    val homeList = androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = volumes.size)
     var tab by mutableIntStateOf(0)
     var dir by mutableStateOf(storageRoot)
     var version by mutableIntStateOf(0)
@@ -151,7 +153,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -178,7 +180,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT) incoming = intent
     }
 }
 
@@ -265,7 +267,15 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         val i = incoming ?: return@LaunchedEffect
         opening = true
         val uri = i.data
-        if (uri != null) {
+        val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
+        if (shortcutPath != null) {
+            val f = File(shortcutPath)
+            if (f.exists()) {
+                state.stack.clear(); state.selected.clear(); state.tab = 0
+                if (f.isDirectory) { state.dir = f; state.tab = 1 }
+                else { openFile(ctx, state, recents, f); state.fromExternal = true }
+            } else toast(ctx, "Datei nicht mehr vorhanden")
+        } else if (uri != null) {
             val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
             val supported = f != null && kindOf(f) != Kind.Unknown
             if (f != null && supported) {

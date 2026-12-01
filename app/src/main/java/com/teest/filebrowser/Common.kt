@@ -131,6 +131,8 @@ fun MainTopBar(title: String, onMenu: () -> Unit, actions: @Composable () -> Uni
 @Composable
 fun SelectionTopBar(state: AppState, all: List<File>) {
     var menu by remember { mutableStateOf(false) }
+    var shortcutDialog by remember { mutableStateOf(false) }
+    if (shortcutDialog) ShortcutDialog(f) { shortcutDialog = false }
     var confirmDelete by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     TopAppBar(
@@ -310,6 +312,7 @@ fun FileRow(
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
                         DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
                     }
+                    DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { menu = false; shortcutDialog = true })
                     DropdownMenuItem({ Text(if (state.isPinned(f)) "Lösen" else "Anpinnen") },
                         { menu = false; state.togglePin(f) })
                     DropdownMenuItem({ Text("Kopieren") }, {
