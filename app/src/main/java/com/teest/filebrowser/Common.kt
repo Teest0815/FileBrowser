@@ -131,8 +131,6 @@ fun MainTopBar(title: String, onMenu: () -> Unit, actions: @Composable () -> Uni
 @Composable
 fun SelectionTopBar(state: AppState, all: List<File>) {
     var menu by remember { mutableStateOf(false) }
-    var shortcutDialog by remember { mutableStateOf(false) }
-    if (shortcutDialog) ShortcutDialog(f) { shortcutDialog = false }
     var confirmDelete by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     TopAppBar(
@@ -262,6 +260,8 @@ fun FileRow(
 ) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var shortcutDialog by remember { mutableStateOf(false) }
+    if (shortcutDialog) ShortcutDialog(f) { shortcutDialog = false }
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
