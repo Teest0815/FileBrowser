@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,16 +81,20 @@ private val appeared = HashSet<String>()
  */
 @Composable
 fun Appear(key: String, delayMs: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(key in appeared) }
+    // animate only alpha/offset in the draw layer: the item keeps its real size from the first frame,
+    // so nothing above the viewport changes height and the list never jumps
+    val progress = remember { androidx.compose.animation.core.Animatable(if (key in appeared) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (!visible) { delay(delayMs.toLong()); visible = true }
+        if (progress.value < 1f) {
+            delay(delayMs.toLong())
+            progress.animateTo(1f, tween(300))
+        }
         appeared.add(key)
     }
-    AnimatedVisibility(
-        visible,
-        modifier,
-        enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 5 },
-    ) { content() }
+    Box(modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * size.height / 6f
+    }) { content() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -261,7 +266,14 @@ fun FileIcon(f: File, size: Int = 44) {
         contentAlignment = Alignment.Center,
     ) {
         if (f.isFile && hasThumbnail(f)) {
-            AsyncImage(f, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
+            val ctx = LocalContext.current
+            val req = remember(f) {
+                coil.request.ImageRequest.Builder(ctx).data(f).apply {
+                    // list thumbnails stay static (animated GIF/WebP thumbnails make scrolling laggy)
+                    if (f.ext == "gif" || f.ext == "webp") decoderFactory(coil.decode.BitmapFactoryDecoder.Factory())
+                }.build()
+            }
+            AsyncImage(req, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
         } else if (f.isDirectory) {
             Icon(Icons.Filled.Folder, null, tint = Color(0xFFFFB300), modifier = Modifier.size((size * 0.6).dp))
         } else {

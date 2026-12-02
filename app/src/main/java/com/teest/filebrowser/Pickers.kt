@@ -74,7 +74,7 @@ fun FilePickerScreen(state: AppState, tool: ConvertTool) {
                 } else LazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.path }) { f ->
                         Row(
-                            Modifier.animateItem().fillMaxWidth().clickable {
+                            Modifier.fillMaxWidth().clickable {
                                 if (f.isDirectory) state.pickDir = f
                                 else if (f in picked) picked.remove(f) else picked.add(f)
                             }.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -128,7 +128,7 @@ fun FolderPickerScreen(state: AppState) {
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(folders, key = { it.path }) { f ->
                         Row(
-                            Modifier.animateItem().fillMaxWidth().clickable { state.pickDir = f }
+                            Modifier.fillMaxWidth().clickable { state.pickDir = f }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),

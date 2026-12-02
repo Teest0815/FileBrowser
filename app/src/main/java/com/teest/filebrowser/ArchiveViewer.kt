@@ -125,7 +125,7 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(items, key = { it.path }) { item ->
                     Row(
-                        Modifier.animateItem().fillMaxWidth().clickable(enabled = !busy) {
+                        Modifier.fillMaxWidth().clickable(enabled = !busy) {
                             if (item.isDir) prefix = item.path
                             else {
                                 busy = true

@@ -15,7 +15,7 @@ class FilesApp : Application(), ImageLoaderFactory {
             add(SvgDecoder.Factory())
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }
-        .crossfade(true)
+        .crossfade(false)
         .diskCache(null) // thumbnails of local files do not need a disk cache
         .build()
 

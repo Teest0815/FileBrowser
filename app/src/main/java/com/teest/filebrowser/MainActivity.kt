@@ -377,11 +377,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             transitionSpec = {
                 when {
                     targetState.depth > initialState.depth ->
-                        (slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(280))) togetherWith
-                            (slideOutHorizontally(tween(280)) { -it / 6 } + fadeOut(tween(200)))
+                        (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(150)))
                     targetState.depth < initialState.depth ->
-                        (slideInHorizontally(tween(280)) { -it / 6 } + fadeIn(tween(280))) togetherWith
-                            (slideOutHorizontally(tween(280)) { it / 4 } + fadeOut(tween(200)))
+                        (slideInHorizontally(tween(220)) { -it / 6 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(150)))
                     else -> fadeIn(tween(260)) togetherWith fadeOut(tween(160))
                 }
             },

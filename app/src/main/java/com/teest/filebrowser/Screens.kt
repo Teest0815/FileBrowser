@@ -125,7 +125,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp)) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
-                Appear("vol:${v.root.path}", 0, Modifier.animateItem()) {
+                Appear("vol:${v.root.path}", 0, Modifier) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }
                 }
             }
@@ -133,7 +133,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
             if (pinned.isNotEmpty()) {
                 item { SectionTitle("Angepinnt") }
                 items(pinned, key = { "pin:" + it.path }) { f ->
-                    FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                    FileRow(f, state, modifier = Modifier, onClick = {
                         if (f.isDirectory) { state.dir = f; state.tab = 1 }
                         else openFile(ctx, state, recents, f, listOf(f))
                     })
@@ -190,7 +190,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                 }
             } else {
                 items(recent, key = { "recent:" + it.path }) { f ->
-                    FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier.animateItem())
+                    FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier)
                 }
             }
         }
@@ -304,7 +304,7 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                 } else {
                     LazyColumn(Modifier.fillMaxSize(), state = state.listState("dir:" + state.dir.path), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(files, key = { it.path }) { f ->
-                            FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                            FileRow(f, state, modifier = Modifier, onClick = {
                                 if (f.isDirectory) state.dir = f else openFile(ctx, state, recents, f, files)
                             })
                         }
@@ -359,7 +359,7 @@ fun CategoryScreen(state: AppState, recents: RecentStore, cat: Category) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> LazyColumn(Modifier.fillMaxSize(), state = state.listState("cat:" + cat.name)) {
                     items(list, key = { it.path }) { f ->
-                        FileRow(f, state, modifier = Modifier.animateItem(),
+                        FileRow(f, state, modifier = Modifier,
                             onClick = { openFile(ctx, state, recents, f, list) },
                             subtitleOverride = "${formatSize(f.length())} · ${f.parentFile?.name}")
                     }
@@ -394,7 +394,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state.listState("search:" + root.path)) {
             items(results, key = { it.path }) { f ->
-                FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                FileRow(f, state, modifier = Modifier, onClick = {
                     if (f.isDirectory) {
                         state.dir = f; state.tab = 1; state.stack.clear()
                     } else openFile(ctx, state, recents, f, listOf(f))
