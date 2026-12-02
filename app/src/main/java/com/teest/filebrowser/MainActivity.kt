@@ -87,6 +87,16 @@ sealed interface Screen {
     data object FolderPicker : Screen
 }
 
+class DropRequest(val files: List<File>, val fromPane: Int)
+
+class PaneState(start: File) {
+    var dir by mutableStateOf(start)
+    var filterOpen by mutableStateOf(false)
+    var filterQuery by mutableStateOf("")
+    var filterType by mutableStateOf(FileFilter.All)
+    var visible by mutableStateOf<List<File>>(emptyList())
+}
+
 class AppState(ctx: Context, val settings: SettingsStore) {
     var volumes by mutableStateOf(detectVolumes(ctx))
     val homeList = androidx.compose.foundation.lazy.LazyListState()
@@ -96,7 +106,20 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     fun listState(key: String) = listStates.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
     var shortcutOpen by mutableStateOf(false)
     var tab by mutableIntStateOf(0)
-    var dir by mutableStateOf(storageRoot)
+    // two browser panes (swipe between them); `dir` always refers to the active pane
+    val panes = listOf(
+        PaneState(storageRoot),
+        PaneState(volumes.getOrNull(1)?.root ?: File(storageRoot, "Download").takeIf { it.isDirectory } ?: storageRoot),
+    )
+    var activePane by mutableIntStateOf(0)
+    var dir: File
+        get() = panes[activePane].dir
+        set(v) { panes[activePane].dir = v }
+    // drag & drop between the panes
+    var dragFiles by mutableStateOf<List<File>>(emptyList())
+    var dragPos by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    var pendingDrop by mutableStateOf<DropRequest?>(null)
+    var dragFrom = 0
     var version by mutableIntStateOf(0)
     var showHidden by mutableStateOf(settings.showHidden)
     var sort by mutableStateOf(settings.sort)

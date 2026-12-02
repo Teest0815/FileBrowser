@@ -1,0 +1,324 @@
+package com.teest.filebrowser
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
+
+enum class FileFilter(val label: String) {
+    All("Alle"), Folders("Ordner"), Images("Bilder"), Videos("Videos"), Audio("Audio"),
+    Docs("Dokumente"), Archives("Archive"), Apps("Apps");
+
+    fun matches(f: File): Boolean = when (this) {
+        All -> true
+        Folders -> f.isDirectory
+        Images -> f.ext in IMAGE_EXT
+        Videos -> f.ext in VIDEO_EXT
+        Audio -> f.ext in AUDIO_EXT
+        Docs -> f.ext in DOC_EXT
+        Archives -> f.ext in ARCHIVE_ALL_EXT
+        Apps -> f.ext == "apk"
+    }
+}
+
+/** "foo" = name contains foo; "*.jpg" / "IMG_??.png" = wildcard match. */
+fun nameMatcher(q: String): ((String) -> Boolean)? {
+    val t = q.trim()
+    if (t.isEmpty()) return null
+    if ('*' in t || '?' in t) {
+        val re = Regex(t.split('*').joinToString(".*") { part -> part.split('?').joinToString(".") { Regex.escape(it) } },
+            RegexOption.IGNORE_CASE)
+        return { re.matches(it) }
+    }
+    return { it.contains(t, ignoreCase = true) }
+}
+
+fun applyFilter(files: List<File>, q: String, type: FileFilter): List<File> {
+    val m = nameMatcher(q)
+    return files.filter { type.matches(it) && (m == null || m(it.name)) }
+}
+
+private fun volIndex(state: AppState, f: File) = state.volumes.indexOf(state.volumeOf(f))
+
+/** Switching storage: later volume slides in from the right; inside one storage deeper = from the right. */
+fun deeperDir(state: AppState, a: File, b: File): Boolean {
+    val va = volIndex(state, a); val vb = volIndex(state, b)
+    return if (va != vb) vb > va else b.path.length >= a.path.length
+}
+
+@Composable
+fun FilterBar(pane: PaneState, count: Int, onSelectAll: () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                pane.filterQuery, { pane.filterQuery = it }, Modifier.weight(1f), singleLine = true,
+                placeholder = { Text("Name oder *.jpg") },
+                trailingIcon = {
+                    if (pane.filterQuery.isNotEmpty()) IconButton({ pane.filterQuery = "" }) { Icon(Icons.Filled.Clear, "Leeren") }
+                },
+            )
+            FilledTonalButton(onSelectAll) { Text("Auswählen ($count)") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FileFilter.entries.forEach { t ->
+                FilterChip(pane.filterType == t, { pane.filterType = t }, { Text(t.label) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sortMenu by remember { mutableStateOf(false) }
+    var newFolder by remember { mutableStateOf(false) }
+    var width by remember { mutableIntStateOf(1) }
+    val pager = rememberPagerState(initialPage = state.activePane) { 2 }
+    LaunchedEffect(pager.currentPage) { state.activePane = pager.currentPage }
+    val pane = state.panes[state.activePane]
+    val dir = pane.dir
+    val vol = state.volumeOf(dir)
+    LaunchedEffect(state.activePane, dir) { state.selected.clear() }
+
+    // dragging towards the screen edge flips to the other page
+    val dragging = state.dragFiles.isNotEmpty()
+    val edge = with(LocalDensity.current) { 56.dp.toPx() }
+    LaunchedEffect(dragging) {
+        if (!dragging) return@LaunchedEffect
+        snapshotFlow {
+            val x = state.dragPos.x
+            when { x < edge -> 0; x > width - edge -> 1; else -> -1 }
+        }.distinctUntilChanged().collectLatest { target ->
+            if (target >= 0 && pager.currentPage != target) { delay(350); pager.animateScrollToPage(target) }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onSizeChanged { width = it.width }) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                AnimatedContent(state.selected.isNotEmpty(), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                    label = "browserBar") { selecting ->
+                    if (selecting) SelectionTopBar(state, pane.visible)
+                    else MainTopBar((if (dir.path == vol.root.path) vol.name else dir.name) + (if (state.activePane == 0) "   ●○" else "   ○●"), onMenu) {
+                        IconButton({ pane.filterOpen = !pane.filterOpen }) {
+                            Icon(Icons.Filled.FilterList, "Filter",
+                                tint = if (pane.filterOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
+                        IconButton({ state.stack.add(Screen.Search(dir)) }) { Icon(Icons.Filled.Search, "Suchen") }
+                        IconButton({ state.showHidden = !state.showHidden }) {
+                            Icon(if (state.showHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, "Versteckte Dateien")
+                        }
+                        Box {
+                            IconButton({ sortMenu = true }) { Icon(Icons.Filled.Sort, "Sortieren") }
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                SortMode.entries.forEach { m ->
+                                    DropdownMenuItem({ Text(m.label + if (m == state.sort) "  ✓" else "") },
+                                        { state.sort = m; sortMenu = false })
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = { PasteBar(state, dir) },
+            floatingActionButton = {
+                FloatingActionButton({ newFolder = true }) { Icon(Icons.Filled.CreateNewFolder, "Neuer Ordner") }
+            },
+        ) { pad ->
+            HorizontalPager(
+                pager, Modifier.padding(pad).fillMaxSize(),
+                beyondViewportPageCount = 1, // keep the other pane alive so a drag started here survives the page flip
+                userScrollEnabled = !dragging,
+            ) { p -> PaneContent(state, recents, p) }
+        }
+
+        // drag ghost
+        if (dragging) {
+            Surface(
+                Modifier.offset { IntOffset(state.dragPos.x.roundToInt() - 120, state.dragPos.y.roundToInt() - 200) },
+                shape = RoundedCornerShape(14.dp), tonalElevation = 8.dp, shadowElevation = 10.dp,
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    if (state.dragFiles.size == 1) state.dragFiles[0].name else "${state.dragFiles.size} Elemente",
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp), maxLines = 1,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+
+    // drop on the other pane: copy or move
+    val drop = state.pendingDrop
+    if (drop != null) {
+        val target = state.panes[state.activePane].dir
+        if (drop.fromPane == state.activePane) {
+            LaunchedEffect(drop) { state.pendingDrop = null }
+        } else {
+            val name = if (target.path == state.volumeOf(target).root.path) state.volumeOf(target).name else target.name
+            fun run(move: Boolean) {
+                state.pendingDrop = null
+                scope.launch {
+                    val n = withContext(Dispatchers.IO) { pasteInto(target, drop.files, move) }
+                    toast(ctx, "$n von ${drop.files.size} " + if (move) "verschoben" else "kopiert")
+                    state.selected.clear()
+                    state.refresh()
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { state.pendingDrop = null },
+                title = { Text(if (drop.files.size == 1) drop.files[0].name else "${drop.files.size} Elemente") },
+                text = { Text("nach „$name“") },
+                confirmButton = {
+                    Row {
+                        TextButton({ run(false) }) { Text("Kopieren") }
+                        TextButton({ run(true) }) { Text("Verschieben") }
+                    }
+                },
+                dismissButton = { TextButton({ state.pendingDrop = null }) { Text("Abbrechen") } },
+            )
+        }
+    }
+
+    if (newFolder) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newFolder = false },
+            title = { Text("Neuer Ordner") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
+            confirmButton = {
+                TextButton({
+                    newFolder = false
+                    val ok = name.isNotBlank() && !name.contains('/') && File(dir, name).mkdirs()
+                    toast(ctx, if (ok) "Ordner erstellt" else "Erstellen fehlgeschlagen")
+                    state.refresh()
+                }) { Text("Erstellen") }
+            },
+            dismissButton = { TextButton({ newFolder = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+@Composable
+private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
+    val pane = state.panes[idx]
+    val vol = state.volumeOf(pane.dir)
+    Column(Modifier.fillMaxSize()) {
+        VolumeChips(state, pane.dir) { pane.dir = it.root }
+        Breadcrumbs(pane.dir, vol.root) { pane.dir = it }
+        if (pane.filterOpen) FilterBar(pane, pane.visible.size) {
+            pane.visible.forEach { if (it !in state.selected) state.selected.add(it) }
+        }
+        AnimatedContent(pane.dir, transitionSpec = dirTransition { a, b -> deeperDir(state, a, b) }, label = "dir$idx") { d ->
+            DirList(state, recents, idx, d)
+        }
+    }
+}
+
+@Composable
+private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
+    val ctx = LocalContext.current
+    val pane = state.panes[idx]
+    val listing = remember(d) { mutableStateOf<List<File>?>(null) }
+    // the folder opens immediately; entries show up as soon as they are read (names first, final sort after)
+    LaunchedEffect(d, state.version, state.showHidden, state.sort) {
+        val all = withContext(Dispatchers.IO) {
+            d.listFiles()?.filter { state.showHidden || !it.name.startsWith(".") } ?: emptyList()
+        }
+        if (listing.value == null) listing.value = withContext(Dispatchers.Default) { all.sortedBy { it.name.lowercase() } }
+        listing.value = withContext(Dispatchers.Default) { sortFiles(all, state.sort) }
+    }
+    val all = listing.value
+    val filtering = pane.filterOpen && (pane.filterQuery.isNotBlank() || pane.filterType != FileFilter.All)
+    val shown = remember(all, pane.filterQuery, pane.filterType, pane.filterOpen) {
+        if (all == null) null else if (filtering) applyFilter(all, pane.filterQuery, pane.filterType) else all
+    }
+    if (d == pane.dir) LaunchedEffect(shown) { pane.visible = shown.orEmpty() }
+    Box(Modifier.fillMaxSize()) {
+        when {
+            shown == null -> {}
+            shown.isEmpty() -> Text(
+                if (filtering) "Keine Treffer" else "Dieser Ordner ist leer", Modifier.align(Alignment.Center),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> LazyColumn(
+                Modifier.fillMaxSize(), state = state.listState("dir$idx:" + d.path),
+                contentPadding = PaddingValues(bottom = 96.dp),
+            ) {
+                items(shown, key = { it.path }) { f ->
+                    FileRow(f, state, draggable = true, onClick = {
+                        if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown)
+                    })
+                }
+            }
+        }
+        if (all == null) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+    }
+}

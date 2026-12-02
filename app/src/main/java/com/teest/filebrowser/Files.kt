@@ -139,8 +139,10 @@ fun hasAllFilesAccess(): Boolean =
     if (android.os.Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
     else true // below API 30 the classic runtime permission is requested separately
 
-fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> {
-    val all = dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }
+fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> =
+    sortFiles(dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }, sort)
+
+fun sortFiles(all: List<File>, sort: SortMode): List<File> {
     // read modified/size once per file instead of on every comparison
     val keyed = when (sort) {
         SortMode.Name -> all.map { it to it.name.lowercase() as Comparable<*> }

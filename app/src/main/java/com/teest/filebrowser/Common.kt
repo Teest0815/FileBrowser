@@ -11,6 +11,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -298,8 +302,10 @@ fun FileRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleOverride: String? = null,
+    draggable: Boolean = false,
 ) {
     val ctx = LocalContext.current
+    val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     var menu by remember { mutableStateOf(false) }
     var shortcutDialog by remember { mutableStateOf(false) }
     if (shortcutDialog) ShortcutDialog(f) { shortcutDialog = false }
@@ -315,8 +321,25 @@ fun FileRow(
 
     Row(
         modifier.fillMaxWidth().background(bg)
+            .onGloballyPositioned { coords[0] = it }
             .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() },
                 onLongClick = { toggle(state, f) })
+            .pointerInput(f, draggable) {
+                if (draggable) detectDragGesturesAfterLongPress(
+                    onDragStart = { off ->
+                        state.dragFiles = (state.selected.toList() + f).distinct()
+                        state.dragPos = (coords[0]?.positionInWindow() ?: androidx.compose.ui.geometry.Offset.Zero) + off
+                        state.dragFrom = state.activePane
+                    },
+                    onDrag = { change, amount -> change.consume(); state.dragPos += amount },
+                    onDragEnd = {
+                        val files = state.dragFiles
+                        state.dragFiles = emptyList()
+                        if (files.isNotEmpty()) state.pendingDrop = DropRequest(files, state.dragFrom)
+                    },
+                    onDragCancel = { state.dragFiles = emptyList() },
+                )
+            }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
