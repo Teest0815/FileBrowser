@@ -9,6 +9,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -169,7 +173,7 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                 AnimatedContent(state.selected.isNotEmpty(), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                     label = "browserBar") { selecting ->
                     if (selecting) SelectionTopBar(state, pane.visible)
-                    else MainTopBar((if (dir.path == vol.root.path) vol.name else dir.name) + (if (state.activePane == 0) "   ●○" else "   ○●"), onMenu) {
+                    else MainTopBar((if (dir.path == vol.root.path) vol.name else dir.name), onMenu) {
                         IconButton({ pane.filterOpen = !pane.filterOpen }) {
                             Icon(Icons.Filled.FilterList, "Filter",
                                 tint = if (pane.filterOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -195,11 +199,24 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                 FloatingActionButton({ newFolder = true }) { Icon(Icons.Filled.CreateNewFolder, "Neuer Ordner") }
             },
         ) { pad ->
-            HorizontalPager(
-                pager, Modifier.padding(pad).fillMaxSize(),
-                beyondViewportPageCount = 1, // keep the other pane alive so a drag started here survives the page flip
-                userScrollEnabled = !dragging,
-            ) { p -> PaneContent(state, recents, p) }
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                // two lines under the top bar show which pane (left / right) is active
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in 0..1) {
+                        val on = pager.currentPage == i
+                        Box(
+                            Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
+                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                .clickable { scope.launch { pager.animateScrollToPage(i) } },
+                        )
+                    }
+                }
+                HorizontalPager(
+                    pager, Modifier.weight(1f).fillMaxWidth(),
+                    beyondViewportPageCount = 1, // keep the other pane alive so a drag started here survives the page flip
+                    userScrollEnabled = !dragging,
+                ) { p -> PaneContent(state, recents, p) }
+            }
         }
 
         // drag ghost
@@ -281,11 +298,12 @@ private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
         }
         AnimatedContent(pane.dir, transitionSpec = {
             if (volIndex(state, initialState) != volIndex(state, targetState)) {
-                // another storage: swipe over the full width
+                // another storage: a shorter swipe (half the width) combined with a fade
                 val fwd = volIndex(state, targetState) > volIndex(state, initialState)
-                val spec = tween<androidx.compose.ui.unit.IntOffset>(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                if (fwd) slideInHorizontally(spec) { it } togetherWith slideOutHorizontally(spec) { -it }
-                else slideInHorizontally(spec) { -it } togetherWith slideOutHorizontally(spec) { it }
+                val spec = tween<androidx.compose.ui.unit.IntOffset>(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                val fade = tween<Float>(220)
+                if (fwd) (slideInHorizontally(spec) { it / 2 } + fadeIn(fade)) togetherWith (slideOutHorizontally(spec) { -it / 2 } + fadeOut(fade))
+                else (slideInHorizontally(spec) { -it / 2 } + fadeIn(fade)) togetherWith (slideOutHorizontally(spec) { it / 2 } + fadeOut(fade))
             } else dirTransition { a, b -> deeperDir(state, a, b) }.invoke(this)
         }, label = "dir$idx") { d ->
             DirList(state, recents, idx, d)
