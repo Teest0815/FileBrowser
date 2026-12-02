@@ -17,13 +17,20 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<String>?) {
-    ImageFormat("Bildformat ändern", "JPG, PNG oder WEBP", IMAGE_EXT),
+enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<String>?, val formats: List<String>? = null) {
+    ImageFormat("Bildformat ändern", "JPG, PNG, WEBP, BMP, ICO, TGA, PPM oder TIFF", IMAGE_EXT,
+        listOf("PNG", "JPG", "WEBP", "BMP", "ICO", "TGA", "PPM", "TIFF")),
+    ImageResize("Bildgröße ändern", "Bilder verkleinern", IMAGE_EXT, listOf("75 %", "50 %", "25 %")),
     ImagesToPdf("Bilder → PDF", "Mehrere Bilder zu einer PDF", IMAGE_EXT),
     PdfToImages("PDF → Bilder", "Jede Seite als PNG", setOf("pdf")),
     TextToPdf("Text → PDF", "Textdateien als PDF", TEXT_EXT),
-    ZipCreate("ZIP erstellen", "Dateien komprimieren", null),
-    ZipExtract("ZIP entpacken", "Archiv in Ordner entpacken", ARCHIVE_ALL_EXT),
+    DocToPdf("Dokument → PDF", "Word, Excel, PowerPoint, RTF, CSV, E-Books, HTML (vereinfachtes Layout)", DOC_CONV_EXT),
+    DocToText("Dokument → Text", "Nur der Text als .txt", DOC_CONV_EXT),
+    DocToHtml("Dokument → HTML", "Als Webseite speichern", DOC_CONV_EXT),
+    TableToCsv("Tabelle → CSV", "Excel-Blätter als CSV", XLS_EXT),
+    ZipCreate("Archiv erstellen", "Dateien und Ordner als ZIP, TAR.GZ, TAR.BZ2 oder 7Z", null, listOf("ZIP", "TAR.GZ", "TAR.BZ2", "7Z")),
+    ZipExtract("Archiv entpacken", "Archiv in Ordner entpacken", ARCHIVE_ALL_EXT),
+    ArchiveToZip("Archiv → ZIP", "7z, RAR, TAR … als ZIP neu packen", ARCHIVE_ALL_EXT),
 }
 
 val defaultExportDir: File get() = File(storageRoot, "Download/FileBrowser")
@@ -32,6 +39,7 @@ fun toolFor(f: File): ConvertTool = when {
     f.ext in IMAGE_EXT -> ConvertTool.ImageFormat
     f.ext == "pdf" -> ConvertTool.PdfToImages
     f.ext in ARCHIVE_ALL_EXT -> ConvertTool.ZipExtract
+    f.ext in DOC_CONV_EXT -> ConvertTool.DocToPdf
     f.ext in TEXT_EXT -> ConvertTool.TextToPdf
     else -> ConvertTool.ZipCreate
 }
@@ -65,7 +73,12 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
     val results = ArrayList<File>()
     when (tool) {
         ConvertTool.ImageFormat -> for (u in uris) {
-            val bmp = decodeBitmap(ctx, u, 8000) ?: continue
+            val bmp = decodeBitmap(ctx, u, if (format in setOf("BMP", "ICO", "TGA", "PPM", "TIFF")) 4096 else 8000) ?: continue
+            if (format in setOf("BMP", "ICO", "TGA", "PPM", "TIFF")) {
+                val f = uniqueFile(out, baseName(displayName(ctx, u)) + "." + format.lowercase())
+                if (encodeExtra(bmp, format, f)) results += f
+                continue
+            }
             val (fmt, ext) = when (format) {
                 "PNG" -> Bitmap.CompressFormat.PNG to "png"
                 "WEBP" -> (if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
@@ -81,6 +94,25 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
             f.outputStream().use { src.compress(fmt, 92, it) }
             results += f
         }
+
+        ConvertTool.ImageResize -> for (u in uris) {
+            val pct = format.substringBefore(' ').toIntOrNull() ?: 50
+            val bmp = decodeBitmap(ctx, u, 8000) ?: continue
+            val scaled = Bitmap.createScaledBitmap(bmp, (bmp.width * pct / 100).coerceAtLeast(1), (bmp.height * pct / 100).coerceAtLeast(1), true)
+            val name = baseName(displayName(ctx, u))
+            val keepJpeg = displayName(ctx, u).substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg")
+            val f = uniqueFile(out, "${name}_$pct.${if (keepJpeg) "jpg" else "png"}")
+            val src = if (keepJpeg && scaled.hasAlpha()) Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888).also {
+                Canvas(it).apply { drawColor(Color.WHITE); drawBitmap(scaled, 0f, 0f, null) } } else scaled
+            f.outputStream().use { src.compress(if (keepJpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 92, it) }
+            results += f
+        }
+
+        ConvertTool.DocToPdf -> for (u in uris) results += documentToPdf(ctx, uriToFile(ctx, u), out)
+        ConvertTool.DocToText -> for (u in uris) results += documentToText(ctx, uriToFile(ctx, u), out)
+        ConvertTool.DocToHtml -> for (u in uris) results += documentToHtml(ctx, uriToFile(ctx, u), out)
+        ConvertTool.TableToCsv -> for (u in uris) results += tablesToCsv(ctx, uriToFile(ctx, u), out)
+        ConvertTool.ArchiveToZip -> for (u in uris) results += archiveToZip(ctx, uriToFile(ctx, u), out)
 
         ConvertTool.ImagesToPdf -> {
             val pdf = PdfDocument()
@@ -147,22 +179,7 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
             results += f
         }
 
-        ConvertTool.ZipCreate -> {
-            val name = if (uris.size == 1) baseName(displayName(ctx, uris[0])) else "Archiv"
-            val f = uniqueFile(out, "$name.zip")
-            ZipOutputStream(f.outputStream().buffered()).use { zos ->
-                val used = HashSet<String>()
-                for (u in uris) {
-                    var n = displayName(ctx, u)
-                    var k = 1
-                    while (!used.add(n)) { n = "${baseName(displayName(ctx, u))} ($k)." + displayName(ctx, u).substringAfterLast('.', ""); k++ }
-                    zos.putNextEntry(ZipEntry(n))
-                    ctx.contentResolver.openInputStream(u)?.use { it.copyTo(zos) }
-                    zos.closeEntry()
-                }
-            }
-            results += f
-        }
+        ConvertTool.ZipCreate -> results += createArchive(ctx, uris, format, out)
 
         ConvertTool.ZipExtract -> for (u in uris) {
             val dir = uniqueFile(out, baseName(displayName(ctx, u)))

@@ -197,7 +197,7 @@ open class MainActivity : ComponentActivity() {
                 )
                 onDispose { }
             }
-            FileBrowserTheme(dark) {
+            FileBrowserTheme(dark, settings.style, settings.accent) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Root(settings, incoming) { incoming = null }
                 }

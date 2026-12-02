@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
@@ -277,7 +278,12 @@ private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
         if (pane.filterOpen) FilterBar(pane, pane.visible.size) {
             pane.visible.forEach { if (it !in state.selected) state.selected.add(it) }
         }
-        AnimatedContent(pane.dir, transitionSpec = dirTransition { a, b -> deeperDir(state, a, b) }, label = "dir$idx") { d ->
+        AnimatedContent(pane.dir, transitionSpec = {
+            if (volIndex(state, initialState) != volIndex(state, targetState))
+                // another storage: calm cross-fade instead of a slide
+                (fadeIn(tween(180, delayMillis = 90)) + scaleIn(tween(180, delayMillis = 90), initialScale = 0.97f)) togetherWith fadeOut(tween(90))
+            else dirTransition { a, b -> deeperDir(state, a, b) }.invoke(this)
+        }, label = "dir$idx") { d ->
             DirList(state, recents, idx, d)
         }
     }

@@ -1,6 +1,16 @@
 package com.teest.filebrowser
 
 import android.content.Context
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +52,21 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putString("theme", m.name).apply()
     }
 
+    var style by mutableStateOf(
+        ThemeStyle.entries.firstOrNull { it.name == prefs.getString("style", "Standard") } ?: ThemeStyle.Standard
+    )
+        private set
+
+    fun setStyle(s: ThemeStyle) { style = s; prefs.edit().putString("style", s.name).apply() }
+
+    /** null = dynamic colours from the wallpaper (Android 12+) */
+    var accent by mutableStateOf<Accent?>(
+        prefs.getString("accent", "Blue").let { n -> if (n == "Dynamic") null else Accent.entries.firstOrNull { it.name == n } ?: Accent.Blue }
+    )
+        private set
+
+    fun setAccent(a: Accent?) { accent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
+
     var showHidden: Boolean
         get() = prefs.getBoolean("hidden", false)
         set(v) { prefs.edit().putBoolean("hidden", v).apply() }
@@ -67,6 +92,7 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: AppState, recents: RecentStore) {
     val ctx = LocalContext.current
@@ -79,6 +105,39 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
         topBar = { BackTopBar("Einstellungen", { state.pop() }) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Section("Stil")
+            ThemeStyle.entries.forEach { st ->
+                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (schwarz/weiß, rot, Punktschrift-Look)" else "", settings.style == st) { settings.setStyle(st) }
+            }
+            if (settings.style == ThemeStyle.Standard) {
+                Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Accent.entries.forEach { a ->
+                        val sel = settings.accent == a
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
+                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { settings.setAccent(a) },
+                            contentAlignment = Alignment.Center,
+                        ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        val sel = settings.accent == null
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .clickable { settings.setAccent(null) }.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Dynamisch (Hintergrundbild)") }
+                    }
+                }
+            }
+
             Section("Darstellung")
             ThemeMode.entries.forEach { m ->
                 RadioRow(m.label, settings.themeMode == m) { settings.setTheme(m) }

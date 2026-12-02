@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -101,11 +102,10 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(t.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                    if (t == ConvertTool.ImageFormat) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("PNG", "JPG", "WEBP").forEach { f ->
-                                FilterChip(format == f, { format = f }, { Text(f) })
-                            }
+                    t.formats?.let { fl ->
+                        val cur = if (format in fl) format else fl[0]
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            fl.forEach { f -> FilterChip(cur == f, { format = f }, { Text(f) }) }
                         }
                     }
 
@@ -159,7 +159,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                             val out = state.exportDir
                             scope.launch {
                                 val r = withContext(Dispatchers.IO) {
-                                    runCatching { runConversion(ctx, t, files.map { Uri.fromFile(it) }, format, out) }
+                                    runCatching { runConversion(ctx, t, files.map { Uri.fromFile(it) }, t.formats?.let { fl -> if (format in fl) format else fl[0] } ?: "", out) }
                                 }
                                 busy = false
                                 r.onSuccess {
