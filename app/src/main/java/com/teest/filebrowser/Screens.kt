@@ -115,6 +115,10 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
     val ctx = LocalContext.current
     val recent = remember(state.version, state.stack.size) { recents.get() }
 
+    // when the SD card shows up after the first frame it is inserted above the anchored item: stay at the very top
+    androidx.compose.runtime.LaunchedEffect(state.volumes.size) {
+        if (state.homeVolCount != state.volumes.size) { state.homeVolCount = state.volumes.size; state.homeList.scrollToItem(0) }
+    }
     Column(Modifier.fillMaxSize()) {
         MainTopBar("Files", onMenu) {
             IconButton({ state.stack.add(Screen.Search(state.volumes[0].root)) }) { Icon(Icons.Filled.Search, "Suchen") }
@@ -298,7 +302,7 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                         Text("Dieser Ordner ist leer", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), state = state.listState("dir:" + state.dir.path), contentPadding = PaddingValues(bottom = 96.dp)) {
                         items(files, key = { it.path }) { f ->
                             FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
                                 if (f.isDirectory) state.dir = f else openFile(ctx, state, recents, f, files)
@@ -353,7 +357,7 @@ fun CategoryScreen(state: AppState, recents: RecentStore, cat: Category) {
                 list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 list.isEmpty() -> Text("Keine Dateien gefunden", Modifier.align(Alignment.Center),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> LazyColumn(Modifier.fillMaxSize(), state = state.listState("cat:" + cat.name)) {
                     items(list, key = { it.path }) { f ->
                         FileRow(f, state, modifier = Modifier.animateItem(),
                             onClick = { openFile(ctx, state, recents, f, list) },
@@ -388,7 +392,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state.listState("search:" + root.path)) {
             items(results, key = { it.path }) { f ->
                 FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
                     if (f.isDirectory) {

@@ -90,6 +90,10 @@ sealed interface Screen {
 class AppState(ctx: Context, val settings: SettingsStore) {
     var volumes by mutableStateOf(detectVolumes(ctx))
     val homeList = androidx.compose.foundation.lazy.LazyListState()
+    var homeVolCount = -1
+    // scroll positions survive leaving a list (e.g. opening a file) and coming back
+    private val listStates = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
+    fun listState(key: String) = listStates.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
     var shortcutOpen by mutableStateOf(false)
     var tab by mutableIntStateOf(0)
     var dir by mutableStateOf(storageRoot)
@@ -146,7 +150,7 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     }
 }
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -445,4 +449,17 @@ fun Context.findActivity(): android.app.Activity? {
         c = c.baseContext
     }
     return null
+}
+
+/** Hosts a file opened from a home-screen shortcut in its own task (own entry in the recents, own title and icon). */
+class ShortcutActivity : MainActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val title = intent?.getStringExtra("title")
+        if (title != null) runCatching {
+            val icon = intent.getStringExtra("icon")?.let { android.graphics.BitmapFactory.decodeFile(it) }
+            @Suppress("DEPRECATION")
+            setTaskDescription(android.app.ActivityManager.TaskDescription(title, icon))
+        }
+    }
 }

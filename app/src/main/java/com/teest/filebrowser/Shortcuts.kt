@@ -15,6 +15,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
@@ -90,14 +102,66 @@ fun shortcutIcon(f: File, custom: Bitmap?, size: Int = 192): Bitmap = when {
 
 fun createShortcut(ctx: Context, f: File, title: String, icon: Bitmap): Boolean {
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) return false
-    val intent = Intent(ctx, MainActivity::class.java).setAction(ACTION_OPEN_SHORTCUT).putExtra("path", f.path)
-    val info = ShortcutInfoCompat.Builder(ctx, "file_${f.path.hashCode()}_${System.currentTimeMillis()}")
-        .setShortLabel(title.ifBlank { f.name }.take(24))
-        .setLongLabel(title.ifBlank { f.name })
+    val id = "file_${f.path.hashCode()}_${System.currentTimeMillis()}"
+    val label = title.ifBlank { f.name }
+    // the icon is kept in the app's own data so the task title/icon survive; this is the only data a shortcut needs
+    val iconFile = File(ctx.filesDir, "shortcuts").also { it.mkdirs() }.let { File(it, "$id.png") }
+    runCatching { iconFile.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    val intent = Intent(ctx, ShortcutActivity::class.java).setAction(ACTION_OPEN_SHORTCUT)
+        .setData(android.net.Uri.fromFile(f).buildUpon().fragment(id).build())
+        .putExtra("path", f.path).putExtra("title", label).putExtra("icon", iconFile.path)
+    val info = ShortcutInfoCompat.Builder(ctx, id)
+        .setShortLabel(label.take(24))
+        .setLongLabel(label)
         .setIcon(IconCompat.createWithBitmap(icon))
         .setIntent(intent)
         .build()
     return ShortcutManagerCompat.requestPinShortcut(ctx, info, null)
+}
+
+/** Square crop with pan and pinch-zoom; returns the visible part. */
+@Composable
+fun CropDialog(src: Bitmap, onDone: (Bitmap) -> Unit, onCancel: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var off by remember { mutableStateOf(Offset.Zero) }
+    var side by remember { mutableFloatStateOf(1f) }
+    val cover by remember { derivedStateOf { side / minOf(src.width, src.height) } }
+    fun clamp(o: Offset, sc: Float): Offset {
+        val mx = maxOf(0f, (src.width * cover * sc - side) / 2f); val my = maxOf(0f, (src.height * cover * sc - side) / 2f)
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Ausschnitt wählen") },
+        text = {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color.Black)
+                    .onSizeChanged { side = it.width.toFloat() }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 8f)
+                            off = clamp(off + pan, scale)
+                        }
+                    },
+            ) {
+                Image(src.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer(
+                    scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y), contentScale = ContentScale.Crop)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val k = cover * scale
+                val half = side / (2f * k)
+                val cx = src.width / 2f - off.x / k; val cy = src.height / 2f - off.y / k
+                val left = (cx - half).toInt().coerceIn(0, src.width - 1)
+                val top = (cy - half).toInt().coerceIn(0, src.height - 1)
+                val w = (half * 2).toInt().coerceIn(1, src.width - left)
+                val h = (half * 2).toInt().coerceIn(1, src.height - top)
+                onDone(Bitmap.createScaledBitmap(Bitmap.createBitmap(src, left, top, w, h), 256, 256, true))
+            }) { Text("Übernehmen") }
+        },
+        dismissButton = { TextButton(onCancel) { Text("Abbrechen") } },
+    )
 }
 
 @Composable
@@ -105,9 +169,11 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var title by remember { mutableStateOf(file.nameWithoutExtension.ifEmpty { file.name }) }
     var custom by remember { mutableStateOf<Bitmap?>(null) }
+    var cropSrc by remember { mutableStateOf<Bitmap?>(null) }
+    cropSrc?.let { src -> CropDialog(src, { custom = it; cropSrc = null }, { cropSrc = null }) }
     val preview = remember(custom) { shortcutIcon(file, custom, 128) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) custom = runCatching {
+        if (uri != null) cropSrc = runCatching {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
             var s = 1
@@ -126,6 +192,7 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pick.launch("image/*") }) { Text("Eigenes Bild …") }
+                    if (file.isFile && file.ext in IMAGE_EXT) TextButton({ cropSrc = loadBitmapScaled(file, 1200) }) { Text("Zuschneiden") }
                     if (custom != null) TextButton({ custom = null }) { Text("Zurücksetzen") }
                 }
             }

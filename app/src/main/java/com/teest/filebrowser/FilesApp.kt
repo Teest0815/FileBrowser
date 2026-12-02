@@ -16,5 +16,11 @@ class FilesApp : Application(), ImageLoaderFactory {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }
         .crossfade(true)
+        .diskCache(null) // thumbnails of local files do not need a disk cache
         .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        clearAppCache(this)
+    }
 }

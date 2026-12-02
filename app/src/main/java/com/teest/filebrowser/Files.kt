@@ -309,3 +309,12 @@ fun zipSingle(f: File): File? = runCatching {
     }
     out
 }.getOrNull()
+
+/** Deletes everything the app cached (converted documents, extracted archive entries …). Shortcut data lives elsewhere. */
+fun clearAppCache(ctx: Context) {
+    runCatching { ctx.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+    runCatching { ctx.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } }
+}
+
+fun appCacheSize(ctx: Context): Long =
+    (listOfNotNull(ctx.cacheDir, ctx.externalCacheDir)).sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }

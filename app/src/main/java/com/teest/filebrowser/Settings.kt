@@ -99,6 +99,9 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             Section("Daten")
             TextButton({ recents.clear(); state.refresh(); toast(ctx, "Verlauf gelöscht") },
                 Modifier.padding(horizontal = 8.dp)) { Text("Zuletzt geöffnet löschen") }
+            var cacheSize by remember { mutableStateOf(appCacheSize(ctx)) }
+            TextButton({ clearAppCache(ctx); cacheSize = appCacheSize(ctx); toast(ctx, "Cache geleert") },
+                Modifier.padding(horizontal = 8.dp)) { Text("Cache leeren (${formatSize(cacheSize)})") }
             TextButton({ state.pins.clear(); state.savePins(); toast(ctx, "Pins entfernt") },
                 Modifier.padding(horizontal = 8.dp)) { Text("Alle angepinnten Dateien lösen") }
 

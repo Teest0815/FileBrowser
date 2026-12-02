@@ -68,6 +68,19 @@ fun WebPage(
     var wv by remember { mutableStateOf<WebView?>(null) }
     var canBack by remember { mutableStateOf(false) }
     BackHandler(enabled = canBack) { wv?.goBack() }
+    // file upload buttons (<input type=file>) and camera/microphone for web pages
+    var chooser by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
+    val chooserLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        chooser?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        chooser = null
+    }
+    var permReq by remember { mutableStateOf<android.webkit.PermissionRequest?>(null) }
+    val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        permReq?.let { if (res.isNotEmpty() && res.values.all { g -> g }) it.grant(it.resources) else it.deny() }
+        permReq = null
+    }
     AndroidView(
         modifier = modifier,
         factory = { c ->
@@ -94,6 +107,41 @@ fun WebPage(
                             "file", "data", "about", "blob" -> false
                             "http", "https" -> if (network) false else { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
                             else -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
+                        }
+                    }
+                }
+                if (network) {
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onShowFileChooser(view: WebView, cb: android.webkit.ValueCallback<Array<Uri>>,
+                                                       params: FileChooserParams): Boolean {
+                            chooser?.onReceiveValue(null)
+                            chooser = cb
+                            return try { chooserLauncher.launch(params.createIntent()); true }
+                            catch (_: Exception) { chooser = null; cb.onReceiveValue(null); false }
+                        }
+                        override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                            val need = request.resources.mapNotNull {
+                                when (it) {
+                                    android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE -> android.Manifest.permission.CAMERA
+                                    android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE -> android.Manifest.permission.RECORD_AUDIO
+                                    else -> null
+                                }
+                            }
+                            val missing = need.filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+                            if (missing.isEmpty()) request.grant(request.resources)
+                            else { permReq = request; permLauncher.launch(missing.toTypedArray()) }
+                        }
+                        override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                            android.app.AlertDialog.Builder(ctx).setMessage(message).setCancelable(false)
+                                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }.show()
+                            return true
+                        }
+                        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                            android.app.AlertDialog.Builder(ctx).setMessage(message).setCancelable(false)
+                                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                                .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.show()
+                            return true
                         }
                     }
                 }
