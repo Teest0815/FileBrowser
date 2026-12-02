@@ -108,12 +108,12 @@ private fun nothingTypography(base: Typography): Typography {
 }
 
 @Composable
-fun FileBrowserTheme(dark: Boolean, style: ThemeStyle, accent: Accent?, content: @Composable () -> Unit) {
+fun FileBrowserTheme(dark: Boolean, style: ThemeStyle, accent: Color?, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = when {
-        style == ThemeStyle.Nothing -> nothing(dark, (accent ?: Accent.Red).color)
+        style == ThemeStyle.Nothing -> nothing(dark, accent ?: Accent.Red.color)
         accent == null && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        else -> standard(dark, (accent ?: Accent.Blue).color)
+        else -> standard(dark, accent ?: Accent.Blue.color)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalNothing provides (style == ThemeStyle.Nothing)) {
     MaterialTheme(

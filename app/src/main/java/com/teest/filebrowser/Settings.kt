@@ -1,6 +1,7 @@
 package com.teest.filebrowser
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.filled.Check
@@ -59,23 +60,26 @@ class SettingsStore(ctx: Context) {
 
     fun chooseStyle(s: ThemeStyle) { style = s; prefs.edit().putString("style", s.name).apply() }
 
-    /** Standard style: null = dynamic colours from the wallpaper (Android 12+) */
-    var standardAccent by mutableStateOf<Accent?>(
-        prefs.getString("accent", "Blue").let { n -> if (n == "Dynamic") null else Accent.entries.firstOrNull { it.name == n } ?: Accent.Blue }
-    )
-        private set
+    private fun readColor(key: String, def: Color): Color? {
+        val v = prefs.getString(key, null) ?: return def
+        if (v == "Dynamic") return null
+        Accent.entries.firstOrNull { it.name == v }?.let { return it.color }
+        return v.toLongOrNull(16)?.let { Color(it.toInt()) } ?: def
+    }
+    private fun writeColor(key: String, c: Color?) =
+        prefs.edit().putString(key, if (c == null) "Dynamic" else "%08X".format(c.toArgb())).apply()
 
-    fun chooseAccent(a: Accent?) { standardAccent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
+    /** Standard style accent: null = dynamic colours from the wallpaper (Android 12+) */
+    var standardAccent by mutableStateOf<Color?>(readColor("accent", Accent.Blue.color))
+        private set
+    fun chooseAccent(c: Color?) { standardAccent = c; writeColor("accent", c) }
 
     /** Nothing style accent (red by default) */
-    var nothingAccent by mutableStateOf(
-        Accent.entries.firstOrNull { it.name == prefs.getString("nothingAccent", "Red") } ?: Accent.Red
-    )
+    var nothingAccent by mutableStateOf<Color>(readColor("nothingAccent", Accent.Red.color) ?: Accent.Red.color)
         private set
+    fun chooseNothingAccent(c: Color) { nothingAccent = c; writeColor("nothingAccent", c) }
 
-    fun chooseNothingAccent(a: Accent) { nothingAccent = a; prefs.edit().putString("nothingAccent", a.name).apply() }
-
-    val accent: Accent? get() = if (style == ThemeStyle.Nothing) nothingAccent else standardAccent
+    val accent: Color? get() = if (style == ThemeStyle.Nothing) nothingAccent else standardAccent
 
     var showHidden: Boolean
         get() = prefs.getBoolean("hidden", false)
@@ -121,21 +125,37 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             }
             run {
                 val nothing = settings.style == ThemeStyle.Nothing
+                var customDialog by remember { mutableStateOf(false) }
                 Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val current = if (nothing) settings.nothingAccent else settings.standardAccent
                     Accent.entries.forEach { a ->
-                        val sel = if (nothing) settings.nothingAccent == a else settings.standardAccent == a
+                        val sel = current == a.color
                         androidx.compose.foundation.layout.Box(
                             Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
                                 .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
-                                .clickable { if (nothing) settings.chooseNothingAccent(a) else settings.chooseAccent(a) },
+                                .clickable { if (nothing) settings.chooseNothingAccent(a.color) else settings.chooseAccent(a.color) },
                             contentAlignment = Alignment.Center,
                         ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
                     }
+                    // own colour
+                    val isCustom = current != null && Accent.entries.none { it.color == current }
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(if (isCustom) current!! else MaterialTheme.colorScheme.surfaceVariant)
+                            .border(if (isCustom) 3.dp else 1.dp,
+                                if (isCustom) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline,
+                                androidx.compose.foundation.shape.CircleShape)
+                            .clickable { customDialog = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(if (isCustom) "✎" else "+", color = if (isCustom) Color.White else MaterialTheme.colorScheme.onSurface) }
+                    if (customDialog) ColorPickerDialog(
+                        current ?: Accent.Blue.color, { customDialog = false },
+                    ) { c -> customDialog = false; if (nothing) settings.chooseNothingAccent(c) else settings.chooseAccent(c) }
                     if (!nothing && android.os.Build.VERSION.SDK_INT >= 31) {
                         val sel = settings.standardAccent == null
                         androidx.compose.foundation.layout.Box(
@@ -180,4 +200,44 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Pick any colour: hue / saturation / brightness sliders or a hex code. */
+@Composable
+fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toArgb(), it) } }
+    var h by remember { mutableStateOf(hsv[0]) }
+    var sat by remember { mutableStateOf(hsv[1]) }
+    var v by remember { mutableStateOf(hsv[2]) }
+    val color = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v)))
+    var hex by remember { mutableStateOf("%06X".format(color.toArgb() and 0xFFFFFF)) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Eigene Farbe") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().height(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(color))
+                Text("Farbton", style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(h, { h = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..360f)
+                Text("Sättigung", style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(sat, { sat = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..1f)
+                Text("Helligkeit", style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.Slider(v, { v = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0.15f..1f)
+                androidx.compose.material3.OutlinedTextField(
+                    hex, { t ->
+                        hex = t.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                        if (hex.length == 6) {
+                            val tmp = FloatArray(3)
+                            android.graphics.Color.colorToHSV(0xFF000000.toInt() or hex.toInt(16), tmp)
+                            h = tmp[0]; sat = tmp[1]; v = tmp[2].coerceAtLeast(0.15f)
+                        }
+                    },
+                    label = { Text("Hex") }, prefix = { Text("#") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton({ onPick(color) }) { Text("Übernehmen") } },
+        dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
+    )
 }

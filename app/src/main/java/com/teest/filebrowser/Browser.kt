@@ -4,7 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
@@ -278,7 +279,15 @@ private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
         if (pane.filterOpen) FilterBar(pane, pane.visible.size) {
             pane.visible.forEach { if (it !in state.selected) state.selected.add(it) }
         }
-        AnimatedContent(pane.dir, transitionSpec = dirTransition { a, b -> deeperDir(state, a, b) }, label = "dir$idx") { d ->
+        AnimatedContent(pane.dir, transitionSpec = {
+            if (volIndex(state, initialState) != volIndex(state, targetState)) {
+                // another storage: swipe over the full width
+                val fwd = volIndex(state, targetState) > volIndex(state, initialState)
+                val spec = tween<androidx.compose.ui.unit.IntOffset>(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                if (fwd) slideInHorizontally(spec) { it } togetherWith slideOutHorizontally(spec) { -it }
+                else slideInHorizontally(spec) { -it } togetherWith slideOutHorizontally(spec) { it }
+            } else dirTransition { a, b -> deeperDir(state, a, b) }.invoke(this)
+        }, label = "dir$idx") { d ->
             DirList(state, recents, idx, d)
         }
     }
