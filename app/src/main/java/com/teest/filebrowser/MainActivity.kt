@@ -392,7 +392,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         val dest = Dest(state.stack.size, top, state.tab)
         val onMenu: () -> Unit = { scope.launch { drawerState.open() } }
         if (opening && top == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
             return@ModalNavigationDrawer
         }
         AnimatedContent(

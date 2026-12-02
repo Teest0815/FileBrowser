@@ -175,7 +175,7 @@ fun DocViewer(state: AppState, file: File) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val r = page
             when {
-                r == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 r.isFailure -> Text("Dokument konnte nicht angezeigt werden:\n${r.exceptionOrNull()?.message}",
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> WebPage(fileUrl(r.getOrThrow()), js = false, network = false, modifier = Modifier.fillMaxSize())
@@ -268,7 +268,7 @@ fun EpubViewer(state: AppState, file: File) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val r = book
             when {
-                r == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 r.isFailure -> Text("E-Book konnte nicht geöffnet werden:\n${r.exceptionOrNull()?.message}",
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> {
@@ -336,7 +336,7 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val r = result
             when {
-                r == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 r.isFailure -> Text("Nachricht konnte nicht gelesen werden:\n${r.exceptionOrNull()?.message}",
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> WebPage(fileUrl(r.getOrThrow().second), js = false, network = false, modifier = Modifier.fillMaxSize())

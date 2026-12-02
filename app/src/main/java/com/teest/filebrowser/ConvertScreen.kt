@@ -172,7 +172,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Konvertieren") }
 
-                    AnimatedVisibility(busy) { CircularProgressIndicator() }
+                    AnimatedVisibility(busy) { AppCircularProgress() }
 
                     AnimatedVisibility(state.convertResults.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

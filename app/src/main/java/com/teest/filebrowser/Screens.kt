@@ -97,7 +97,7 @@ fun StorageCard(v: Volume, onClick: () -> Unit) {
         Column(Modifier.padding(20.dp)) {
             Text(v.name, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(
+            AppLinearProgress(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 color = MaterialTheme.colorScheme.onPrimary,
@@ -154,8 +154,8 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                                         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
                                             Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                                                .background(c.color.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-                                                Icon(c.icon, null, tint = c.color)
+                                                .background(typeColor(c.color).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                                                Icon(c.icon, null, tint = typeColor(c.color))
                                             }
                                             Spacer(Modifier.height(8.dp))
                                             Text(c.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -269,7 +269,7 @@ fun CategoryScreen(state: AppState, recents: RecentStore, cat: Category) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
-                list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                list == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 list.isEmpty() -> Text("Keine Dateien gefunden", Modifier.align(Alignment.Center),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> LazyColumn(Modifier.fillMaxSize(), state = state.listState("cat:" + cat.name)) {

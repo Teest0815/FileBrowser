@@ -119,7 +119,7 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (entries == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (entries == null) AppCircularProgress(Modifier.align(Alignment.Center))
             else if (items.isEmpty()) Text("Leer oder nicht lesbar", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize()) {
@@ -150,7 +150,7 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
                     }
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            if (busy) AppLinearProgress(Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }
 }

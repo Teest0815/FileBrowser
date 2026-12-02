@@ -232,7 +232,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         val bm = bitmap
         if (custom) {
             if (bm != null) Image(bm.asImageBitmap(), file.name, mod, contentScale = ContentScale.Fit)
-            else if (dims == null && bitmap == null) CircularProgressIndicator()
+            else if (dims == null && bitmap == null) AppCircularProgress()
         } else {
             AsyncImage(
                 model = coil.request.ImageRequest.Builder(ctx).data(file)
@@ -275,7 +275,7 @@ fun TextViewer(state: AppState, file: File) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             val c = content
-            if (c == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (c == null) AppCircularProgress(Modifier.align(Alignment.Center))
             else {
                 val lines = remember(c) { c.text.count { it == '\n' } + 1 }
                 val gutter = remember(lines) { (1..lines).joinToString("\n") }

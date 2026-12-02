@@ -160,7 +160,7 @@ fun BgRemoveDialog(file: File, onDismiss: () -> Unit, onSaved: () -> Unit) {
                     }
                     val r = result
                     if (r != null) Image(r.asImageBitmap(), null, Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
-                    if (r == null || saving) CircularProgressIndicator()
+                    if (r == null || saving) AppCircularProgress()
                 }
                 Column(Modifier.padding(16.dp)) {
                     Text("Toleranz: ${tol.toInt()}", style = MaterialTheme.typography.labelLarge)

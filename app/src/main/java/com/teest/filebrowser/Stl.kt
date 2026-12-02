@@ -294,7 +294,7 @@ fun StlViewer(state: AppState, file: File) {
             val r = result
             val model = r?.getOrNull()
             when {
-                r == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 model == null -> Text("STL konnte nicht geladen werden: ${r.exceptionOrNull()?.message ?: "unbekannter Fehler"}",
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> {

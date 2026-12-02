@@ -325,6 +325,6 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                 }
             }
         }
-        if (all == null) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+        if (all == null) AppLinearProgress(Modifier.fillMaxWidth().align(Alignment.TopCenter))
     }
 }

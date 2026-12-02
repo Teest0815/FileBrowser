@@ -266,7 +266,7 @@ private fun hasThumbnail(f: File): Boolean = when (f.ext) {
 @Composable
 fun FileIcon(f: File, size: Int = 44) {
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(f.colorFor().copy(alpha = 0.15f)),
+        Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(typeColor(f.colorFor()).copy(alpha = 0.15f)),
         contentAlignment = Alignment.Center,
     ) {
         if (f.isFile && hasThumbnail(f)) {
@@ -279,9 +279,9 @@ fun FileIcon(f: File, size: Int = 44) {
             }
             AsyncImage(req, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
         } else if (f.isDirectory) {
-            Icon(Icons.Filled.Folder, null, tint = Color(0xFFFFB300), modifier = Modifier.size((size * 0.6).dp))
+            Icon(Icons.Filled.Folder, null, tint = typeColor(Color(0xFFFFB300), folder = true), modifier = Modifier.size((size * 0.6).dp))
         } else {
-            Icon(f.iconFor(), null, tint = f.colorFor(), modifier = Modifier.size((size * 0.55).dp))
+            Icon(f.iconFor(), null, tint = typeColor(f.colorFor()), modifier = Modifier.size((size * 0.55).dp))
         }
     }
 }

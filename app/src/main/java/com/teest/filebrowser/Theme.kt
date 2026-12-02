@@ -10,6 +10,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -56,30 +61,30 @@ private fun standard(dark: Boolean, accent: Color): ColorScheme =
 
 private val NothingRed = Color(0xFFD71921)
 
-/** Monochrome black/white with a single red accent. */
+/** Red and white (on black in dark mode): red is the only colour. */
 private fun nothing(dark: Boolean): ColorScheme =
     if (dark) darkColorScheme(
-        primary = Color(0xFFFF3B3B), onPrimary = Color.White,
-        primaryContainer = Color(0xFF2A2A2A), onPrimaryContainer = Color.White,
+        primary = NothingRed, onPrimary = Color.White,
+        primaryContainer = NothingRed, onPrimaryContainer = Color.White,
         secondary = Color.White, onSecondary = Color.Black,
-        secondaryContainer = Color(0xFF2A2A2A), onSecondaryContainer = Color.White,
-        tertiary = Color(0xFFFF3B3B),
+        secondaryContainer = NothingRed, onSecondaryContainer = Color.White,
+        tertiary = NothingRed,
         background = Color.Black, onBackground = Color.White,
-        surface = Color(0xFF0B0B0B), onSurface = Color.White,
-        surfaceVariant = Color(0xFF1A1A1A), onSurfaceVariant = Color(0xFF9B9B9B),
-        surfaceContainer = Color(0xFF111111), surfaceContainerHigh = Color(0xFF181818),
-        outline = Color(0xFF555555), outlineVariant = Color(0xFF2E2E2E),
+        surface = Color.Black, onSurface = Color.White,
+        surfaceVariant = Color(0xFF161616), onSurfaceVariant = Color(0xFFBDBDBD),
+        surfaceContainer = Color(0xFF0E0E0E), surfaceContainerHigh = Color(0xFF161616),
+        outline = Color(0xFF6A6A6A), outlineVariant = Color(0xFF2E2E2E),
     ) else lightColorScheme(
         primary = NothingRed, onPrimary = Color.White,
-        primaryContainer = Color(0xFFE4E4E4), onPrimaryContainer = Color.Black,
+        primaryContainer = NothingRed, onPrimaryContainer = Color.White,
         secondary = Color.Black, onSecondary = Color.White,
-        secondaryContainer = Color(0xFFE4E4E4), onSecondaryContainer = Color.Black,
+        secondaryContainer = NothingRed, onSecondaryContainer = Color.White,
         tertiary = NothingRed,
-        background = Color(0xFFF5F5F5), onBackground = Color.Black,
+        background = Color.White, onBackground = Color.Black,
         surface = Color.White, onSurface = Color.Black,
-        surfaceVariant = Color(0xFFEAEAEA), onSurfaceVariant = Color(0xFF6B6B6B),
-        surfaceContainer = Color(0xFFEFEFEF), surfaceContainerHigh = Color(0xFFE8E8E8),
-        outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFD0D0D0),
+        surfaceVariant = Color(0xFFF1F1F1), onSurfaceVariant = Color(0xFF555555),
+        surfaceContainer = Color(0xFFF6F6F6), surfaceContainerHigh = Color(0xFFEFEFEF),
+        outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFD6D6D6),
     )
 
 private val NothingShapes = Shapes(
@@ -107,10 +112,76 @@ fun FileBrowserTheme(dark: Boolean, style: ThemeStyle, accent: Accent?, content:
         accent == null && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         else -> standard(dark, (accent ?: Accent.Blue).color)
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalNothing provides (style == ThemeStyle.Nothing)) {
     MaterialTheme(
         colorScheme = scheme,
         shapes = if (style == ThemeStyle.Nothing) NothingShapes else MaterialTheme.shapes,
         typography = if (style == ThemeStyle.Nothing) nothingTypography(MaterialTheme.typography) else MaterialTheme.typography,
         content = content,
     )
+    }
+}
+
+val LocalNothing = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** File-type colours are replaced by neutral icons (folders red) in the Nothing style. */
+@Composable
+fun typeColor(c: Color, folder: Boolean = false): Color =
+    if (LocalNothing.current) (if (folder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) else c
+
+private const val DOT_GAP = 3f
+
+/** Progress bar: normal Material bar, or a row of dots in the Nothing style. */
+@Composable
+fun AppLinearProgress(
+    modifier: Modifier = Modifier,
+    progress: (() -> Float)? = null,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+) {
+    if (!LocalNothing.current) {
+        if (progress != null) androidx.compose.material3.LinearProgressIndicator(progress, modifier, color, trackColor)
+        else androidx.compose.material3.LinearProgressIndicator(modifier, color, trackColor)
+        return
+    }
+    val phase = if (progress == null) {
+        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
+        inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing)), label = "dotsPhase").value
+    } else 0f
+    androidx.compose.foundation.Canvas(modifier.then(Modifier.androidx_h())) {
+        val d = size.height.coerceAtMost(6.dp.toPx()).coerceAtLeast(2f)
+        val step = d + DOT_GAP.dp.toPx()
+        val n = (size.width / step).toInt().coerceAtLeast(1)
+        val cy = size.height / 2f
+        for (i in 0 until n) {
+            val lit = if (progress != null) i < (progress() * n).toInt()
+            else {
+                val head = phase * (n + 6) - 3
+                i >= head - 3 && i <= head
+            }
+            drawCircle(if (lit) color else trackColor, d / 2f, androidx.compose.ui.geometry.Offset(i * step + d / 2f, cy))
+        }
+    }
+}
+
+private fun Modifier.androidx_h(): Modifier = this.height(8.dp)
+
+/** Spinner: Material circle, or a ring of dots in the Nothing style. */
+@Composable
+fun AppCircularProgress(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    if (!LocalNothing.current) { androidx.compose.material3.CircularProgressIndicator(modifier, color); return }
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "ring")
+    val phase by inf.animateFloat(0f, 12f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "ringPhase")
+    androidx.compose.foundation.Canvas(modifier.then(Modifier.size(40.dp))) {
+        val r = size.minDimension / 2f - 4.dp.toPx()
+        for (i in 0 until 12) {
+            val ang = Math.toRadians(i * 30.0 - 90.0)
+            val dist = ((phase.toInt() - i) % 12 + 12) % 12 // 0 = head
+            val a = if (dist < 6) 1f - dist / 6f else 0.12f
+            drawCircle(color.copy(alpha = a.coerceAtLeast(0.12f)), 2.6.dp.toPx(),
+                androidx.compose.ui.geometry.Offset(center.x + (r * Math.cos(ang)).toFloat(), center.y + (r * Math.sin(ang)).toFloat()))
+        }
+    }
 }

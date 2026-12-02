@@ -173,7 +173,7 @@ private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurren
             }
         }
         val sz = size
-        if (sz == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (sz == null) AppCircularProgress(Modifier.align(Alignment.Center))
         else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, onBg)
     }
 }
@@ -318,7 +318,7 @@ private fun PdfPageContent(
                 detectTapGestures(onDoubleTap = { p -> animateTo(if (scale > 1.05f) 1f else 3f, p) })
             },
     ) {
-        if (base == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
         Canvas(Modifier.fillMaxSize()) {
             val s = fit * scale
             val left = w / 2f + offX - pw * s / 2f
