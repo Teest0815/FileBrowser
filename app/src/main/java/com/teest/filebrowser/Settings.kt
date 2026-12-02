@@ -57,7 +57,7 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
-    fun setStyle(s: ThemeStyle) { style = s; prefs.edit().putString("style", s.name).apply() }
+    fun chooseStyle(s: ThemeStyle) { style = s; prefs.edit().putString("style", s.name).apply() }
 
     /** null = dynamic colours from the wallpaper (Android 12+) */
     var accent by mutableStateOf<Accent?>(
@@ -65,7 +65,7 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
-    fun setAccent(a: Accent?) { accent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
+    fun chooseAccent(a: Accent?) { accent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
 
     var showHidden: Boolean
         get() = prefs.getBoolean("hidden", false)
@@ -107,7 +107,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("Stil")
             ThemeStyle.entries.forEach { st ->
-                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (schwarz/weiß, rot, Punktschrift-Look)" else "", settings.style == st) { settings.setStyle(st) }
+                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (schwarz/weiß, rot, Punktschrift-Look)" else "", settings.style == st) { settings.chooseStyle(st) }
             }
             if (settings.style == ThemeStyle.Standard) {
                 Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
@@ -121,7 +121,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                         androidx.compose.foundation.layout.Box(
                             Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
                                 .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
-                                .clickable { settings.setAccent(a) },
+                                .clickable { settings.chooseAccent(a) },
                             contentAlignment = Alignment.Center,
                         ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
                     }
@@ -131,7 +131,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                             Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                                .clickable { settings.setAccent(null) }.padding(horizontal = 16.dp),
+                                .clickable { settings.chooseAccent(null) }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) { Text("Dynamisch (Hintergrundbild)") }
                     }
