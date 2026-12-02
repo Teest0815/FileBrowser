@@ -231,7 +231,7 @@ fun VolumeChips(state: AppState, current: File, onSelect: (Volume) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         state.volumes.forEach { v ->
-            FilterChip(v.root.path == cur.root.path, { onSelect(v) }, { Text(v.name) })
+            FilterChip(v.root.path == cur.root.path, { onSelect(v) }, { Text(v.name) }, shape = androidx.compose.foundation.shape.CircleShape)
         }
     }
 }

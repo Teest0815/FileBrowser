@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -33,7 +34,7 @@ enum class Accent(val label: String, val color: Color) {
     Green("Grün", Color(0xFF2E9D4B)),
     Yellow("Gelb", Color(0xFFE0A100)),
     Orange("Orange", Color(0xFFF2711C)),
-    Red("Rot", Color(0xFFD7263D)),
+    Red("Rot", Color(0xFFD71921)),
     Pink("Pink", Color(0xFFD6338A)),
     Purple("Violett", Color(0xFF7E57C2)),
 }
@@ -61,31 +62,33 @@ private fun standard(dark: Boolean, accent: Color): ColorScheme =
 
 private val NothingRed = Color(0xFFD71921)
 
-/** Red and white (on black in dark mode): red is the only colour. */
-private fun nothing(dark: Boolean): ColorScheme =
-    if (dark) darkColorScheme(
-        primary = NothingRed, onPrimary = Color.White,
-        primaryContainer = NothingRed, onPrimaryContainer = Color.White,
+/** White (black in dark mode) with one freely chosen accent colour, red by default. */
+private fun nothing(dark: Boolean, accent: Color): ColorScheme {
+    val on = if (accent.luminance() > 0.55f) Color.Black else Color.White
+    return if (dark) darkColorScheme(
+        primary = accent, onPrimary = on,
+        primaryContainer = accent, onPrimaryContainer = on,
         secondary = Color.White, onSecondary = Color.Black,
-        secondaryContainer = NothingRed, onSecondaryContainer = Color.White,
-        tertiary = NothingRed,
+        secondaryContainer = accent, onSecondaryContainer = on,
+        tertiary = accent,
         background = Color.Black, onBackground = Color.White,
         surface = Color.Black, onSurface = Color.White,
         surfaceVariant = Color(0xFF161616), onSurfaceVariant = Color(0xFFBDBDBD),
         surfaceContainer = Color(0xFF0E0E0E), surfaceContainerHigh = Color(0xFF161616),
         outline = Color(0xFF6A6A6A), outlineVariant = Color(0xFF2E2E2E),
     ) else lightColorScheme(
-        primary = NothingRed, onPrimary = Color.White,
-        primaryContainer = NothingRed, onPrimaryContainer = Color.White,
+        primary = accent, onPrimary = on,
+        primaryContainer = accent, onPrimaryContainer = on,
         secondary = Color.Black, onSecondary = Color.White,
-        secondaryContainer = NothingRed, onSecondaryContainer = Color.White,
-        tertiary = NothingRed,
+        secondaryContainer = accent, onSecondaryContainer = on,
+        tertiary = accent,
         background = Color.White, onBackground = Color.Black,
         surface = Color.White, onSurface = Color.Black,
         surfaceVariant = Color(0xFFF1F1F1), onSurfaceVariant = Color(0xFF555555),
         surfaceContainer = Color(0xFFF6F6F6), surfaceContainerHigh = Color(0xFFEFEFEF),
         outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFD6D6D6),
     )
+}
 
 private val NothingShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(4.dp), medium = RoundedCornerShape(8.dp),
@@ -108,7 +111,7 @@ private fun nothingTypography(base: Typography): Typography {
 fun FileBrowserTheme(dark: Boolean, style: ThemeStyle, accent: Accent?, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = when {
-        style == ThemeStyle.Nothing -> nothing(dark)
+        style == ThemeStyle.Nothing -> nothing(dark, (accent ?: Accent.Red).color)
         accent == null && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         else -> standard(dark, (accent ?: Accent.Blue).color)
     }

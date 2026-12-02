@@ -59,13 +59,23 @@ class SettingsStore(ctx: Context) {
 
     fun chooseStyle(s: ThemeStyle) { style = s; prefs.edit().putString("style", s.name).apply() }
 
-    /** null = dynamic colours from the wallpaper (Android 12+) */
-    var accent by mutableStateOf<Accent?>(
+    /** Standard style: null = dynamic colours from the wallpaper (Android 12+) */
+    var standardAccent by mutableStateOf<Accent?>(
         prefs.getString("accent", "Blue").let { n -> if (n == "Dynamic") null else Accent.entries.firstOrNull { it.name == n } ?: Accent.Blue }
     )
         private set
 
-    fun chooseAccent(a: Accent?) { accent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
+    fun chooseAccent(a: Accent?) { standardAccent = a; prefs.edit().putString("accent", a?.name ?: "Dynamic").apply() }
+
+    /** Nothing style accent (red by default) */
+    var nothingAccent by mutableStateOf(
+        Accent.entries.firstOrNull { it.name == prefs.getString("nothingAccent", "Red") } ?: Accent.Red
+    )
+        private set
+
+    fun chooseNothingAccent(a: Accent) { nothingAccent = a; prefs.edit().putString("nothingAccent", a.name).apply() }
+
+    val accent: Accent? get() = if (style == ThemeStyle.Nothing) nothingAccent else standardAccent
 
     var showHidden: Boolean
         get() = prefs.getBoolean("hidden", false)
@@ -107,9 +117,10 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("Stil")
             ThemeStyle.entries.forEach { st ->
-                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (schwarz/weiß, rot, Punktschrift-Look)" else "", settings.style == st) { settings.chooseStyle(st) }
+                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (weiß/schwarz mit Akzentfarbe, Punkte-Look)" else "", settings.style == st) { settings.chooseStyle(st) }
             }
-            if (settings.style == ThemeStyle.Standard) {
+            run {
+                val nothing = settings.style == ThemeStyle.Nothing
                 Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.layout.FlowRow(
@@ -117,16 +128,16 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Accent.entries.forEach { a ->
-                        val sel = settings.accent == a
+                        val sel = if (nothing) settings.nothingAccent == a else settings.standardAccent == a
                         androidx.compose.foundation.layout.Box(
                             Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
                                 .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
-                                .clickable { settings.chooseAccent(a) },
+                                .clickable { if (nothing) settings.chooseNothingAccent(a) else settings.chooseAccent(a) },
                             contentAlignment = Alignment.Center,
                         ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
                     }
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val sel = settings.accent == null
+                    if (!nothing && android.os.Build.VERSION.SDK_INT >= 31) {
+                        val sel = settings.standardAccent == null
                         androidx.compose.foundation.layout.Box(
                             Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)

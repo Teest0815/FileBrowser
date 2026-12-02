@@ -127,7 +127,7 @@ fun FilterBar(pane: PaneState, count: Int, onSelectAll: () -> Unit) {
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FileFilter.entries.forEach { t ->
-                FilterChip(pane.filterType == t, { pane.filterType = t }, { Text(t.label) })
+                FilterChip(pane.filterType == t, { pane.filterType = t }, { Text(t.label) }, shape = androidx.compose.foundation.shape.CircleShape)
             }
         }
     }
@@ -278,12 +278,7 @@ private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
         if (pane.filterOpen) FilterBar(pane, pane.visible.size) {
             pane.visible.forEach { if (it !in state.selected) state.selected.add(it) }
         }
-        AnimatedContent(pane.dir, transitionSpec = {
-            if (volIndex(state, initialState) != volIndex(state, targetState))
-                // another storage: calm cross-fade instead of a slide
-                (fadeIn(tween(180, delayMillis = 90)) + scaleIn(tween(180, delayMillis = 90), initialScale = 0.97f)) togetherWith fadeOut(tween(90))
-            else dirTransition { a, b -> deeperDir(state, a, b) }.invoke(this)
-        }, label = "dir$idx") { d ->
+        AnimatedContent(pane.dir, transitionSpec = dirTransition { a, b -> deeperDir(state, a, b) }, label = "dir$idx") { d ->
             DirList(state, recents, idx, d)
         }
     }
