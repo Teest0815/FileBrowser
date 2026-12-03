@@ -53,7 +53,7 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
-    fun setPdfFit(f: PdfFit) {
+    fun choosePdfFit(f: PdfFit) {
         pdfFit = f
         prefs.edit().putString("pdfFit", f.name).apply()
     }
@@ -186,7 +186,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
 
             Section("PDF-Ansicht")
             PdfFit.entries.forEach { m ->
-                RadioRow(if (m == PdfFit.Height) "Höhe füllen (Standard)" else "Ganze Seite zeigen", settings.pdfFit == m) { settings.setPdfFit(m) }
+                RadioRow(if (m == PdfFit.Height) "Höhe füllen (Standard)" else "Ganze Seite zeigen", settings.pdfFit == m) { settings.choosePdfFit(m) }
             }
 
             Section("Dateiliste")
