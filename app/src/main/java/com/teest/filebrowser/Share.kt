@@ -175,32 +175,86 @@ class ShareServer(
         }
     }
 
+    private fun iconFor(f: File): String {
+        if (f.isDirectory) return "&#128193;"
+        return when (f.extension.lowercase()) {
+            "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic" -> "&#128247;"
+            "mp4", "mkv", "avi", "mov", "webm", "3gp" -> "&#127916;"
+            "mp3", "wav", "flac", "ogg", "m4a", "aac" -> "&#127925;"
+            "pdf" -> "&#128213;"
+            "zip", "rar", "7z", "tar", "gz" -> "&#128476;"
+            "apk" -> "&#129302;"
+            "doc", "docx", "odt", "txt", "md", "rtf" -> "&#128221;"
+            "xls", "xlsx", "csv", "ods" -> "&#128202;"
+            else -> "&#128196;"
+        }
+    }
+
     private fun listHtml(): String {
         val sb = StringBuilder()
-        if (entries.isEmpty()) sb.append("<p>Noch keine Dateien freigegeben.</p>")
+        if (entries.isEmpty()) sb.append("<div class='empty'>Noch nichts freigegeben.<br>Der Besitzer kann jederzeit Dateien hinzuf&uuml;gen &ndash; diese Liste aktualisiert sich automatisch.</div>")
         entries.forEachIndexed { i, f ->
-            val size = if (f.isFile) " &middot; " + android.text.format.Formatter.formatShortFileSize(null, f.length()) else " &middot; Ordner (ZIP)"
-            sb.append("<a class='f' href='/$token/f/$i'>").append(esc(f.name)).append("<small>").append(size).append("</small></a>")
+            val size = if (f.isFile) android.text.format.Formatter.formatShortFileSize(null, f.length()) else "Ordner &middot; wird als ZIP geladen"
+            sb.append("<a class='card file' href='/$token/f/$i'><span class='ic'>").append(iconFor(f)).append("</span>")
+            sb.append("<span class='nm'><b>").append(esc(f.name)).append("</b><small>").append(size).append("</small></span>")
+            sb.append("<span class='dl'>&darr;</span></a>")
         }
         return sb.toString()
     }
 
     private fun page(): String {
-        val sb = StringBuilder()
-        sb.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
-        sb.append("<title>Dateien</title><style>body{font-family:sans-serif;margin:0;padding:20px;max-width:640px;margin:auto;background:#fafafa;color:#111}")
-        sb.append("a.f{display:block;padding:14px 16px;margin:8px 0;background:#fff;border-radius:14px;text-decoration:none;color:#111;box-shadow:0 1px 3px #0002}")
-        sb.append("button,input{font-size:16px}button{padding:12px 20px;border:0;border-radius:24px;background:#1a73e8;color:#fff;margin-top:8px}</style></head><body>")
-        sb.append("<h2>Zum Herunterladen</h2><div id='l'>").append(listHtml()).append("</div>")
-        sb.append("<h2>Auf das Ger&auml;t hochladen</h2><input type='file' id='f' multiple><br><button onclick='up()'>Hochladen</button><p id='st'></p>")
-        sb.append("<script>function up(){var fs=document.getElementById('f').files,i=0,st=document.getElementById('st');")
-        sb.append("(function next(){if(i>=fs.length){st.textContent='Fertig';return}var f=fs[i++],x=new XMLHttpRequest();")
-        sb.append("x.open('POST','/$token/up?name='+encodeURIComponent(f.name));")
-        sb.append("x.upload.onprogress=function(e){st.textContent=f.name+' '+Math.round(e.loaded*100/e.total)+'%'};")
-        sb.append("x.onload=function(){st.textContent=f.name+' \\u2713';next()};x.onerror=function(){st.textContent='Fehler'};x.send(f)})()}")
-        sb.append("setInterval(function(){fetch('/$token/list').then(function(r){return r.text()}).then(function(h){document.getElementById('l').innerHTML=h})},3000);</script>")
-        sb.append("</body></html>")
-        return sb.toString()
+        val device = esc(android.os.Build.MODEL ?: "Android")
+        return PAGE.replace("%T%", token).replace("%D%", device).replace("%L%", listHtml())
+    }
+
+    companion object {
+        private const val PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Dateien tauschen</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--tx:#14181f;--mut:#667085;--ac:#2f6df6;--ac2:#7a4dff;--ln:#e4e7ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--tx:#eef1f6;--mut:#9aa3b2;--ln:#262c36}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:36px 20px 56px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff}
+header h1{margin:0 auto;max-width:640px;font-size:26px}header p{margin:6px auto 0;max-width:640px;opacity:.85}
+main{max-width:640px;margin:-34px auto 40px;padding:0 16px}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 6px 10px}
+.card{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:18px;padding:14px 16px;margin-bottom:10px;box-shadow:0 2px 10px #0000000d;color:inherit;text-decoration:none;border:1px solid var(--ln)}
+a.file:active{transform:scale(.99)}
+.ic{font-size:28px;width:46px;height:46px;border-radius:14px;background:var(--bg);display:flex;align-items:center;justify-content:center;flex:none}
+.nm{flex:1;min-width:0;display:flex;flex-direction:column}.nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nm small{color:var(--mut);margin-top:2px}
+.dl{width:38px;height:38px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.empty{text-align:center;color:var(--mut);padding:26px 14px;background:var(--card);border-radius:18px;border:1px dashed var(--ln);line-height:1.5}
+#drop{border:2px dashed var(--ac);border-radius:22px;padding:34px 16px;text-align:center;background:var(--card);cursor:pointer;transition:.15s}
+#drop.on{background:color-mix(in srgb,var(--ac) 12%,var(--card))}
+#drop big{display:block;font-size:34px}#drop span{color:var(--mut)}
+.up{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px 14px;margin-top:10px;font-size:14px}
+.bar{height:6px;border-radius:3px;background:var(--ln);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .15s}
+.ok .bar i{background:#22a559}.err .bar i{background:#d93025}
+</style></head><body>
+<header><h1>Dateien tauschen</h1><p>Verbunden mit %D%</p></header>
+<main>
+<h2>Zum Herunterladen</h2><div id="l">%L%</div>
+<h2>An %D% senden</h2>
+<div id="drop"><big>&#11014;&#65039;</big><b>Dateien hierher ziehen oder tippen</b><br><span>Sie landen direkt auf dem Ger&auml;t</span></div>
+<input type="file" id="f" multiple hidden><div id="ups"></div>
+</main>
+<script>
+var drop=document.getElementById('drop'),inp=document.getElementById('f'),ups=document.getElementById('ups');
+drop.onclick=function(){inp.click()};
+inp.onchange=function(){send(inp.files);inp.value=''};
+['dragover','dragenter'].forEach(function(e){drop.addEventListener(e,function(ev){ev.preventDefault();drop.classList.add('on')})});
+['dragleave','drop'].forEach(function(e){drop.addEventListener(e,function(ev){ev.preventDefault();drop.classList.remove('on')})});
+drop.addEventListener('drop',function(ev){send(ev.dataTransfer.files)});
+var queue=[],busy=false;
+function send(fs){for(var i=0;i<fs.length;i++){var f=fs[i],d=document.createElement('div');d.className='up';
+d.innerHTML='<span></span><div class="bar"><i></i></div>';d.firstChild.textContent=f.name+' \u2013 wartet';ups.prepend(d);queue.push({f:f,d:d})}run()}
+function run(){if(busy||!queue.length)return;busy=true;var q=queue.shift(),f=q.f,d=q.d,x=new XMLHttpRequest();
+x.open('POST','/%T%/up?name='+encodeURIComponent(f.name));
+x.upload.onprogress=function(e){var p=e.total?Math.round(e.loaded*100/e.total):0;d.firstChild.textContent=f.name+' \u2013 '+p+'%';d.querySelector('i').style.width=p+'%'};
+x.onload=function(){d.classList.add('ok');d.querySelector('i').style.width='100%';d.firstChild.textContent=f.name+' \u2713 gesendet';busy=false;run()};
+x.onerror=function(){d.classList.add('err');d.firstChild.textContent=f.name+' \u2013 Fehler';busy=false;run()};x.send(f)}
+setInterval(function(){fetch('/%T%/list').then(function(r){return r.text()}).then(function(h){document.getElementById('l').innerHTML=h}).catch(function(){})},3000);
+</script></body></html>"""
     }
 }
 

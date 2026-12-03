@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,12 +79,105 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-private class PdfHolder(file: File) {
+private class PdfHolder(private val appCtx: android.content.Context, private val file: File) {
     val pfd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     val renderer = PdfRenderer(pfd)
     val mutex = Mutex()
-    fun close() { runCatching { renderer.close() }; runCatching { pfd.close() } }
+
+    // PDFBox is used for text search and for pages with annotations (the system renderer draws those wrongly)
+    private var boxTried = false
+    private var boxDoc: com.tom_roush.pdfbox.pdmodel.PDDocument? = null
+    private var boxRend: com.tom_roush.pdfbox.rendering.PDFRenderer? = null
+    private val annotCache = HashMap<Int, Boolean>()
+    private val textCache = HashMap<Int, PageText>()
+
+    @Synchronized fun box(): com.tom_roush.pdfbox.pdmodel.PDDocument? {
+        if (!boxTried) {
+            boxTried = true
+            boxDoc = if (file.length() > 80L * 1024 * 1024) null else try {
+                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(appCtx)
+                com.tom_roush.pdfbox.pdmodel.PDDocument.load(file)
+            } catch (_: Throwable) { null }
+        }
+        return boxDoc
+    }
+
+    fun hasAnnots(i: Int): Boolean = annotCache.getOrPut(i) {
+        try {
+            box()?.getPage(i)?.annotations?.any { it.subtype != "Link" && it.subtype != "Popup" } ?: false
+        } catch (_: Throwable) { false }
+    }
+
+    fun renderAnnotated(i: Int, scale: Float): Bitmap? = try {
+        val d = box()
+        if (d == null) null else {
+            val r = boxRend ?: com.tom_roush.pdfbox.rendering.PDFRenderer(d).also { boxRend = it }
+            r.renderImage(i, scale)
+        }
+    } catch (_: Throwable) { null }
+
+    /** Text of one page with a normalized rectangle for every character. */
+    fun pageText(i: Int): PageText? = textCache[i] ?: try {
+        val d = box() ?: return null
+        val pg = d.getPage(i)
+        val cb = pg.cropBox
+        var w = cb.width; var h = cb.height
+        if (pg.rotation % 180 != 0) { val t = w; w = h; h = t }
+        val st = object : com.tom_roush.pdfbox.text.PDFTextStripper() {
+            val sb = StringBuilder()
+            val rects = ArrayList<FloatArray?>()
+            override fun writeString(text: String, textPositions: MutableList<com.tom_roush.pdfbox.text.TextPosition>) {
+                if (sb.isNotEmpty()) { sb.append(' '); rects.add(null) }
+                for (k in text.indices) {
+                    sb.append(text[k])
+                    val tp = textPositions.getOrNull(minOf(k, textPositions.size - 1))
+                    rects.add(if (tp == null || w <= 0f || h <= 0f) null else {
+                        val x = tp.xDirAdj; val y = tp.yDirAdj; val hh = tp.heightDir
+                        floatArrayOf(x / w, (y - hh) / h, (x + tp.widthDirAdj) / w, (y + hh * 0.2f) / h)
+                    })
+                }
+            }
+        }
+        st.sortByPosition = true
+        st.startPage = i + 1; st.endPage = i + 1
+        st.getText(d)
+        PageText(st.sb.toString(), st.rects).also { textCache[i] = it }
+    } catch (_: Throwable) { null }
+
+    suspend fun search(q: String): List<PdfHit> {
+        val query = q.trim().replace(Regex("\\s+"), " ")
+        if (query.isEmpty()) return emptyList()
+        val out = ArrayList<PdfHit>()
+        for (i in 0 until renderer.pageCount) {
+            val pt = mutex.withLock { pageText(i) } ?: continue
+            var from = 0
+            while (true) {
+                val at = pt.text.indexOf(query, from, ignoreCase = true)
+                if (at < 0) break
+                val lines = ArrayList<RectF>()
+                for (k in at until at + query.length) {
+                    val r = pt.rects.getOrNull(k) ?: continue
+                    val last = lines.lastOrNull()
+                    if (last != null && kotlin.math.abs((last.top + last.bottom) / 2 - (r[1] + r[3]) / 2) < (last.bottom - last.top) * 0.6f) {
+                        last.left = min(last.left, r[0]); last.right = max(last.right, r[2])
+                        last.top = min(last.top, r[1]); last.bottom = max(last.bottom, r[3])
+                    } else lines.add(RectF(r[0], r[1], r[2], r[3]))
+                }
+                if (lines.isNotEmpty()) out.add(PdfHit(i, lines))
+                from = at + query.length
+            }
+            if (out.size > 2000) break
+        }
+        return out
+    }
+
+    fun close() {
+        runCatching { renderer.close() }; runCatching { pfd.close() }; runCatching { boxDoc?.close() }
+    }
 }
+
+class PageText(val text: String, val rects: List<FloatArray?>)
+class PdfHit(val page: Int, val rects: List<RectF>)
 
 /** A sharp, high-resolution render of the part of the page that is currently visible. */
 private class PdfTile(val bmp: Bitmap, val px0: Float, val py0: Float, val wPts: Float, val hPts: Float)
@@ -111,20 +209,44 @@ private fun edgeColor(b: Bitmap): Color {
 @Composable
 fun PdfViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
-    val holder = remember(file) { runCatching { PdfHolder(file) }.getOrNull() }
+    val holder = remember(file) { runCatching { PdfHolder(ctx.applicationContext, file) }.getOrNull() }
     DisposableEffect(holder) { onDispose { holder?.close() } }
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(docBg ?: MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
     val fg = if (bg.luminance() < 0.5f) Color.White else Color.Black
-    var fit by remember { mutableStateOf(PdfFit.Height) }
+    var fit by remember { mutableStateOf(state.settings.pdfFit) }
     val pager = rememberPagerState { pageCount }
+    val vscope = rememberCoroutineScope()
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<PdfHit>>(emptyList()) }
+    var hitIdx by remember { mutableStateOf(0) }
+    var searching by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    fun goHit(i: Int) {
+        if (hits.isEmpty()) return
+        hitIdx = ((i % hits.size) + hits.size) % hits.size
+        vscope.launch { pager.animateScrollToPage(hits[hitIdx].page) }
+    }
+    fun runSearch() {
+        if (holder == null || query.isBlank()) return
+        vscope.launch {
+            searching = true
+            hits = withContext(Dispatchers.IO) { runCatching { holder.search(query) }.getOrDefault(emptyList()) }
+            searching = false; searched = true
+            goHit(0)
+        }
+    }
 
     Scaffold(
         containerColor = bg,
         topBar = {
             BackTopBar(file.name, { state.pop() }, containerColor = bg, contentColor = fg) {
+                IconButton({ searchOpen = !searchOpen; if (!searchOpen) { hits = emptyList(); searched = false } }) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Search, "Suchen")
+                }
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; close() })
@@ -142,7 +264,42 @@ fun PdfViewer(state: AppState, file: File) {
         } else {
             Box(Modifier.padding(pad).fillMaxSize()) {
                 VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
-                    PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index) { docBg = it }
+                    val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
+                    PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
+                        hits = pageHits, activeHit = hitIdx) { docBg = it }
+                }
+                if (searchOpen) {
+                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    Surface(
+                        Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                        shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, shadowElevation = 4.dp,
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.TextField(
+                                query, { query = it; searched = false },
+                                Modifier.weight(1f).focusRequester(focus),
+                                placeholder = { Text("Im PDF suchen") }, singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runSearch() }),
+                                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                            )
+                            when {
+                                searching -> AppCircularProgress(Modifier.padding(8.dp).size(22.dp))
+                                hits.isNotEmpty() -> {
+                                    Text("${hitIdx + 1}/${hits.size}", style = MaterialTheme.typography.labelLarge)
+                                    IconButton({ goHit(hitIdx - 1) }) { Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp, "Vorheriger") }
+                                    IconButton({ goHit(hitIdx + 1) }) { Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, "Nächster") }
+                                }
+                                searched -> Text("Keine Treffer", style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp))
+                                else -> IconButton({ runSearch() }) { Icon(androidx.compose.material.icons.Icons.Filled.Search, "Suchen") }
+                            }
+                        }
+                    }
                 }
                 if (pageCount > 1) {
                     Surface(
@@ -161,7 +318,8 @@ fun PdfViewer(state: AppState, file: File) {
 }
 
 @Composable
-private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurrent: Boolean, onBg: (Color) -> Unit) {
+private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurrent: Boolean,
+                        hits: List<IndexedValue<PdfHit>>, activeHit: Int, onBg: (Color) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
@@ -174,14 +332,14 @@ private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurren
         }
         val sz = size
         if (sz == null) AppCircularProgress(Modifier.align(Alignment.Center))
-        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, onBg)
+        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, hits, activeHit, onBg)
     }
 }
 
 @Composable
 private fun PdfPageContent(
     holder: PdfHolder, index: Int, pw: Float, ph: Float, w: Float, h: Float,
-    fitMode: PdfFit, isCurrent: Boolean, onBg: (Color) -> Unit,
+    fitMode: PdfFit, isCurrent: Boolean, hits: List<IndexedValue<PdfHit>>, activeHit: Int, onBg: (Color) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     // px per PDF point at zoom 1: "Höhe" fills the screen height, "Ganze Seite" shows the whole page
@@ -191,6 +349,7 @@ private fun PdfPageContent(
     var offX by remember(fitMode) { mutableFloatStateOf(0f) }
     var offY by remember(fitMode) { mutableFloatStateOf(0f) }
     var tile by remember(fitMode) { mutableStateOf<PdfTile?>(null) }
+    var annotated by remember(index) { mutableStateOf(false) }
 
     // base render: exactly the displayed pixel size at zoom 1 -> crisp text and lines without resampling
     val base by produceState<Bitmap?>(null, index, fitMode, w, h) {
@@ -198,6 +357,12 @@ private fun PdfPageContent(
         val bh = (ph * fit).toInt().coerceIn(1, 4096)
         val b = withContext(Dispatchers.IO) {
             holder.mutex.withLock {
+                // pages with annotations: PDFBox draws highlights / notes correctly, at a higher resolution because tiles are skipped
+                val viaBox = if (holder.hasAnnots(index)) {
+                    val sc = min(fit * 2.5f, 4096f / max(pw, ph))
+                    holder.renderAnnotated(index, sc)
+                } else null
+                if (viaBox != null) { annotated = true; return@withLock viaBox }
                 runCatching {
                     holder.renderer.openPage(index).use { p ->
                         val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
@@ -228,7 +393,7 @@ private fun PdfPageContent(
 
     // re-render the visible area at the current zoom once the gesture settles
     LaunchedEffect(scale, offX, offY, fitMode, w, h) {
-        if (scale <= 1.05f) { tile = null; return@LaunchedEffect }
+        if (scale <= 1.05f || annotated) { tile = null; return@LaunchedEffect }
         delay(120)
         val s = fit * scale
         val dispW = pw * s; val dispH = ph * s
@@ -273,6 +438,7 @@ private fun PdfPageContent(
     }
 
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    val hp = remember { Paint().apply { style = Paint.Style.FILL } }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(w, h, pw, ph, fit) {
@@ -332,6 +498,11 @@ private fun PdfPageContent(
                         RectF(left + t.px0 * s, top + t.py0 * s, left + (t.px0 + t.wPts) * s, top + (t.py0 + t.hPts) * s),
                         paint,
                     )
+                }
+                for (hv in hits) {
+                    hp.color = if (hv.index == activeHit) 0x99FF9800.toInt() else 0x66FFEB3B
+                    for (r in hv.value.rects) nc.drawRect(
+                        left + r.left * pw * s, top + r.top * ph * s, left + r.right * pw * s, top + r.bottom * ph * s, hp)
                 }
             }
         }

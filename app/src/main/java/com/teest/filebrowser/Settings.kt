@@ -48,6 +48,16 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
+    var pdfFit by mutableStateOf(
+        PdfFit.entries.firstOrNull { it.name == prefs.getString("pdfFit", "Height") } ?: PdfFit.Height
+    )
+        private set
+
+    fun setPdfFit(f: PdfFit) {
+        pdfFit = f
+        prefs.edit().putString("pdfFit", f.name).apply()
+    }
+
     fun setTheme(m: ThemeMode) {
         themeMode = m
         prefs.edit().putString("theme", m.name).apply()
@@ -172,6 +182,11 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             Section("Darstellung")
             ThemeMode.entries.forEach { m ->
                 RadioRow(m.label, settings.themeMode == m) { settings.setTheme(m) }
+            }
+
+            Section("PDF-Ansicht")
+            PdfFit.entries.forEach { m ->
+                RadioRow(if (m == PdfFit.Height) "Höhe füllen (Standard)" else "Ganze Seite zeigen", settings.pdfFit == m) { settings.setPdfFit(m) }
             }
 
             Section("Dateiliste")

@@ -11,3 +11,11 @@
 -dontwarn javax.annotation.**
 -dontwarn org.osgi.**
 -dontwarn aQute.**
+
+# PDFBox (text search + annotation rendering)
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.apache.pdfbox.**
+-dontwarn javax.xml.**
