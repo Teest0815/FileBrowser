@@ -311,7 +311,7 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
 @Composable
 private fun SharePicker(state: AppState, onDone: (List<File>) -> Unit, onCancel: () -> Unit) {
     val picked = remember { mutableStateListOf<File>() }
-    var dir by remember { mutableStateOf(state.storageRoot) }
+    var dir by remember { mutableStateOf(storageRoot) }
     val vol = state.volumeOf(dir)
     androidx.activity.compose.BackHandler(enabled = dir.path != vol.root.path && dir.parentFile != null) { dir = dir.parentFile!! }
     Scaffold(
