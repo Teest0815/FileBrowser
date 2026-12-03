@@ -123,6 +123,8 @@ class ShareServer(
         when {
             method == "GET" && (sub == "" || sub == "/") ->
                 respond(out, 200, "text/html; charset=utf-8", page().toByteArray())
+            method == "GET" && sub == "/list" ->
+                respond(out, 200, "text/html; charset=utf-8", listHtml().toByteArray())
             method == "GET" && sub.startsWith("/f/") -> {
                 val f = entries.getOrNull(sub.removePrefix("/f/").toIntOrNull() ?: -1)
                 if (f == null || !f.exists()) { respond(out, 404, "text/plain", "Not found".toByteArray()); return }
@@ -170,25 +172,30 @@ class ShareServer(
         }
     }
 
+    private fun listHtml(): String {
+        val sb = StringBuilder()
+        if (entries.isEmpty()) sb.append("<p>Noch keine Dateien freigegeben.</p>")
+        entries.forEachIndexed { i, f ->
+            val size = if (f.isFile) " &middot; " + android.text.format.Formatter.formatShortFileSize(null, f.length()) else " &middot; Ordner (ZIP)"
+            sb.append("<a class='f' href='/$token/f/$i'>").append(esc(f.name)).append("<small>").append(size).append("</small></a>")
+        }
+        return sb.toString()
+    }
+
     private fun page(): String {
         val sb = StringBuilder()
         sb.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
         sb.append("<title>Dateien</title><style>body{font-family:sans-serif;margin:0;padding:20px;max-width:640px;margin:auto;background:#fafafa;color:#111}")
         sb.append("a.f{display:block;padding:14px 16px;margin:8px 0;background:#fff;border-radius:14px;text-decoration:none;color:#111;box-shadow:0 1px 3px #0002}")
         sb.append("button,input{font-size:16px}button{padding:12px 20px;border:0;border-radius:24px;background:#1a73e8;color:#fff;margin-top:8px}</style></head><body>")
-        if (entries.isNotEmpty()) {
-            sb.append("<h2>Zum Herunterladen</h2>")
-            entries.forEachIndexed { i, f ->
-                val size = if (f.isFile) " &middot; " + android.text.format.Formatter.formatShortFileSize(null, f.length()) else " &middot; Ordner (ZIP)"
-                sb.append("<a class='f' href='/$token/f/$i'>").append(esc(f.name)).append("<small>").append(size).append("</small></a>")
-            }
-        }
+        sb.append("<h2>Zum Herunterladen</h2><div id='l'>").append(listHtml()).append("</div>")
         sb.append("<h2>Auf das Ger&auml;t hochladen</h2><input type='file' id='f' multiple><br><button onclick='up()'>Hochladen</button><p id='st'></p>")
         sb.append("<script>function up(){var fs=document.getElementById('f').files,i=0,st=document.getElementById('st');")
         sb.append("(function next(){if(i>=fs.length){st.textContent='Fertig';return}var f=fs[i++],x=new XMLHttpRequest();")
         sb.append("x.open('POST','/$token/up?name='+encodeURIComponent(f.name));")
         sb.append("x.upload.onprogress=function(e){st.textContent=f.name+' '+Math.round(e.loaded*100/e.total)+'%'};")
-        sb.append("x.onload=function(){st.textContent=f.name+' \\u2713';next()};x.onerror=function(){st.textContent='Fehler'};x.send(f)})()}</script>")
+        sb.append("x.onload=function(){st.textContent=f.name+' \\u2713';next()};x.onerror=function(){st.textContent='Fehler'};x.send(f)})()}")
+        sb.append("setInterval(function(){fetch('/$token/list').then(function(r){return r.text()}).then(function(h){document.getElementById('l').innerHTML=h})},3000);</script>")
         sb.append("</body></html>")
         return sb.toString()
     }
@@ -210,12 +217,14 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
     val view = LocalView.current
     val token = remember { (1..8).map { "abcdefghjkmnpqrstuvwxyz23456789".random() }.joinToString("") }
     val events = remember { mutableStateListOf<String>() }
+    val shared = remember { java.util.concurrent.CopyOnWriteArrayList(files) }
+    var sharedCount by remember { mutableStateOf(files.size) }
     var ip by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf<String?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
     val server = remember {
-        ShareServer(files, receiveDir, token) { e ->
+        ShareServer(shared, receiveDir, token) { e ->
             main.post { events.add(0, e); if (e.startsWith("Empfangen")) state.version++ }
         }
     }
@@ -228,6 +237,26 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
         ip = a
         if (!withContext(Dispatchers.IO) { server.start() }) failed = true
         else if (a != null) url = "http://$a:${server.port}/$token/"
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+            Thread {
+                uris.forEach { u ->
+                    runCatching {
+                        val name = ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).let { i -> if (i >= 0) c.getString(i) else null } else null
+                        } ?: "datei"
+                        var t = File(dir, name); var n = 1
+                        while (t.exists()) { t = File(dir, "($n) $name"); n++ }
+                        ctx.contentResolver.openInputStream(u)?.use { i -> t.outputStream().use { o -> i.copyTo(o) } }
+                        shared.add(t)
+                    }
+                }
+                main.post { sharedCount = shared.size }
+            }.start()
+        }
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -263,8 +292,9 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
                     }) { Text("Link teilen") }
                     OutlinedButton({ state.pop() }) { Text("Beenden") }
                 }
+                OutlinedButton({ picker.launch(arrayOf("*/*")) }) { Text("Datei zum Senden hinzufügen") }
                 Spacer(Modifier.height(4.dp))
-                if (files.isNotEmpty()) Text("Freigegeben: " + files.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodyMedium)
+                if (sharedCount > 0) Text("Freigegeben: " + shared.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodyMedium)
                 Text("Empfangene Dateien landen in: ${receiveDir.path}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (events.isNotEmpty()) {
