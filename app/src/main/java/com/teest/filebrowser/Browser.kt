@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
@@ -200,15 +201,21 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
             },
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
-                // two lines under the top bar show which pane (left / right) is active
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (i in 0..1) {
-                        val on = pager.currentPage == i
-                        Box(
-                            Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-                                .clickable { scope.launch { pager.animateScrollToPage(i) } },
-                        )
+                // two thin lines under the top bar; the active one slides along with the swipe
+                val lineOn = MaterialTheme.colorScheme.primary
+                val lineOff = MaterialTheme.colorScheme.outlineVariant
+                Box(
+                    Modifier.fillMaxWidth().height(8.dp).padding(horizontal = 16.dp).drawBehind {
+                        val gap = 8.dp.toPx(); val h = 2.dp.toPx()
+                        val w = (size.width - gap) / 2
+                        val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+                        for (i in 0..1) drawRoundRect(lineOff, androidx.compose.ui.geometry.Offset(i * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
+                        val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        drawRoundRect(lineOn, androidx.compose.ui.geometry.Offset(pos * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
+                    },
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (i in 0..1) Box(Modifier.weight(1f).fillMaxSize().clickable { scope.launch { pager.animateScrollToPage(i) } })
                     }
                 }
                 HorizontalPager(
@@ -321,6 +328,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
         val all = withContext(Dispatchers.IO) {
             d.listFiles()?.filter { state.showHidden || !it.name.startsWith(".") } ?: emptyList()
         }
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } } // let the slide start before the list is composed
         if (listing.value == null) listing.value = withContext(Dispatchers.Default) { all.sortedBy { it.name.lowercase() } }
         listing.value = withContext(Dispatchers.Default) { sortFiles(all, state.sort) }
     }

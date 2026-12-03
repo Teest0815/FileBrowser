@@ -196,6 +196,10 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
                         state.selected.toList().forEach { if (!state.isPinned(it)) state.togglePin(it) }
                         state.selected.clear()
                     })
+                    DropdownMenuItem({ Text("Per WLAN senden …") }, {
+                        menu = false
+                        state.stack.add(Screen.Share(state.selected.toList(), state.dir))
+                    })
                     DropdownMenuItem({ Text("Konvertieren …") }, {
                         menu = false; state.sendToConvert(state.selected.toList())
                     })

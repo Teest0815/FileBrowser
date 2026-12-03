@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -83,6 +84,7 @@ sealed interface Screen {
     data class WebFileView(val file: File) : Screen
     data class StlView(val file: File) : Screen
     data object Settings : Screen
+    data class Share(val files: List<File>, val receiveDir: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
 }
@@ -382,6 +384,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
+                NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
+                    state.selected.clear(); state.stack.clear()
+                    state.stack.add(Screen.Share(emptyList(), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))
+                    scope.launch { drawerState.close() }
+                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Wifi, null) })
                 NavigationDrawerItem({ Text("Einstellungen") }, top == Screen.Settings, {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Settings)
                     scope.launch { drawerState.close() }
@@ -430,6 +437,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.MailView -> MailViewer(state, recents, s.file)
                     is Screen.WebFileView -> WebFileViewer(state, s.file)
                     Screen.Settings -> SettingsScreen(state, recents)
+                    is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
                     Screen.FolderPicker -> FolderPickerScreen(state)

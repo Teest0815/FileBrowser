@@ -63,5 +63,6 @@ dependencies {
     // archives: tar, gz, bz2, Z, 7z (+xz for LZMA) and rar
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.github.junrar:junrar:7.5.5")
 }
