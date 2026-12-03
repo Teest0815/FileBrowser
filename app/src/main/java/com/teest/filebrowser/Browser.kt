@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
@@ -205,7 +206,10 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                 val lineOn = MaterialTheme.colorScheme.primary
                 val lineOff = MaterialTheme.colorScheme.outlineVariant
                 Box(
-                    Modifier.fillMaxWidth().height(8.dp).padding(horizontal = 16.dp).drawBehind {
+                    Modifier.fillMaxWidth().layout { m, c ->
+                        val pl = m.measure(c); val up = 12.dp.roundToPx()
+                        layout(pl.width, pl.height - up) { pl.place(0, -up) }
+                    }.height(8.dp).padding(horizontal = 56.dp).drawBehind {
                         val gap = 8.dp.toPx(); val h = 2.dp.toPx()
                         val w = (size.width - gap) / 2
                         val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
