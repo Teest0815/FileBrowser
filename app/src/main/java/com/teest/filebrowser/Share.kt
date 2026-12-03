@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -218,7 +221,8 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
     val token = remember { (1..8).map { "abcdefghjkmnpqrstuvwxyz23456789".random() }.joinToString("") }
     val events = remember { mutableStateListOf<String>() }
     val shared = remember { java.util.concurrent.CopyOnWriteArrayList(files) }
-    var sharedCount by remember { mutableStateOf(files.size) }
+    var tick by remember { mutableStateOf(0) }
+    var picking by remember { mutableStateOf(false) }
     var ip by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf<String?>(null) }
@@ -238,25 +242,10 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
         if (!withContext(Dispatchers.IO) { server.start() }) failed = true
         else if (a != null) url = "http://$a:${server.port}/$token/"
     }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
-            Thread {
-                uris.forEach { u ->
-                    runCatching {
-                        val name = ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
-                            if (c.moveToFirst()) c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).let { i -> if (i >= 0) c.getString(i) else null } else null
-                        } ?: "datei"
-                        var t = File(dir, name); var n = 1
-                        while (t.exists()) { t = File(dir, "($n) $name"); n++ }
-                        ctx.contentResolver.openInputStream(u)?.use { i -> t.outputStream().use { o -> i.copyTo(o) } }
-                        shared.add(t)
-                    }
-                }
-                main.post { sharedCount = shared.size }
-            }.start()
-        }
+    if (picking) {
+        androidx.activity.compose.BackHandler { picking = false }
+        SharePicker(state, { picked -> picked.forEach { if (it !in shared) shared.add(it) }; tick++; picking = false }, { picking = false })
+        return
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -292,14 +281,66 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
                     }) { Text("Link teilen") }
                     OutlinedButton({ state.pop() }) { Text("Beenden") }
                 }
-                OutlinedButton({ picker.launch(arrayOf("*/*")) }) { Text("Datei zum Senden hinzufügen") }
+                OutlinedButton({ picking = true }) { Text("Datei zum Senden hinzufügen") }
                 Spacer(Modifier.height(4.dp))
-                if (sharedCount > 0) Text("Freigegeben: " + shared.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodyMedium)
+                val cur = remember(tick) { shared.toList() }
+                if (cur.isNotEmpty()) {
+                    Text("Freigegeben (Tippen auf ✕ entfernt):", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
+                    cur.forEach { f ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(f.name, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                            androidx.compose.material3.IconButton({ shared.remove(f); tick++ }) {
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, "Entfernen")
+                            }
+                        }
+                    }
+                }
                 Text("Empfangene Dateien landen in: ${receiveDir.path}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (events.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth()) {
                         events.take(12).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** In-app picker (files and folders) for the share screen. */
+@Composable
+private fun SharePicker(state: AppState, onDone: (List<File>) -> Unit, onCancel: () -> Unit) {
+    val picked = remember { mutableStateListOf<File>() }
+    var dir by remember { mutableStateOf(state.storageRoot) }
+    val vol = state.volumeOf(dir)
+    androidx.activity.compose.BackHandler(enabled = dir.path != vol.root.path && dir.parentFile != null) { dir = dir.parentFile!! }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { BackTopBar("Dateien auswählen", onCancel) },
+        bottomBar = {
+            androidx.compose.material3.Surface(tonalElevation = 4.dp) {
+                Button({ onDone(picked.toList()) }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = picked.isNotEmpty()) {
+                    Text(if (picked.isEmpty()) "Nichts ausgewählt" else "${picked.size} hinzufügen")
+                }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            VolumeChips(state, dir) { dir = it.root }
+            Breadcrumbs(dir, vol.root) { dir = it }
+            val items = remember(dir) { listDir(dir, false, SortMode.Name) }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                items(items.size, key = { items[it].path }) { n ->
+                    val f = items[n]
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            if (f.isDirectory) dir = f else if (f in picked) picked.remove(f) else picked.add(f)
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        FileIcon(f)
+                        Text(f.name, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+                        androidx.compose.material3.Checkbox(f in picked, { if (it) picked.add(f) else picked.remove(f) })
                     }
                 }
             }

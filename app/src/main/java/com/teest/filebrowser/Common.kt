@@ -146,6 +146,7 @@ fun ViewerMenu(state: AppState, file: File, extra: @Composable (close: () -> Uni
                 toast(ctx, if (z != null) "Erstellt: ${z.name}" else "ZIP erstellen fehlgeschlagen")
                 state.refresh()
             })
+            DropdownMenuItem({ Text("Per WLAN senden …") }, { open = false; state.stack.add(Screen.Share(listOf(file), file.parentFile ?: state.dir)) })
             DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { open = false; shortcut = true })
             DropdownMenuItem({ Text("Öffnen mit …") }, { open = false; openExternally(ctx, file) })
         }
@@ -380,6 +381,7 @@ fun FileRow(
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
                         DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
                     }
+                    DropdownMenuItem({ Text("Per WLAN senden …") }, { menu = false; state.stack.add(Screen.Share(listOf(f), f.parentFile ?: state.dir)) })
                     DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { menu = false; shortcutDialog = true })
                     DropdownMenuItem({ Text(if (state.isPinned(f)) "Lösen" else "Anpinnen") },
                         { menu = false; state.togglePin(f) })
