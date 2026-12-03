@@ -172,6 +172,7 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
+              Column {
                 AnimatedContent(state.selected.isNotEmpty(), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                     label = "browserBar") { selecting ->
                     if (selecting) SelectionTopBar(state, pane.visible)
@@ -195,6 +196,24 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                         }
                     }
                 }
+                // two thin lines under the top bar; the active one slides along with the swipe
+        val lineOn = MaterialTheme.colorScheme.primary
+        val lineOff = MaterialTheme.colorScheme.outlineVariant
+        Box(
+            Modifier.fillMaxWidth().height(4.dp).graphicsLayer { translationY = -10.dp.toPx() }.padding(horizontal = 56.dp).drawBehind {
+                val gap = 8.dp.toPx(); val h = 2.dp.toPx()
+                val w = (size.width - gap) / 2
+                val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+                for (i in 0..1) drawRoundRect(lineOff, androidx.compose.ui.geometry.Offset(i * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
+                val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                drawRoundRect(lineOn, androidx.compose.ui.geometry.Offset(pos * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
+            },
+        ) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in 0..1) Box(Modifier.weight(1f).fillMaxSize().clickable { scope.launch { pager.animateScrollToPage(i) } })
+            }
+        }
+              }
             },
             bottomBar = { PasteBar(state, dir) },
             floatingActionButton = {
@@ -202,23 +221,6 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
             },
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
-                // two thin lines under the top bar; the active one slides along with the swipe
-                val lineOn = MaterialTheme.colorScheme.primary
-                val lineOff = MaterialTheme.colorScheme.outlineVariant
-                Box(
-                    Modifier.fillMaxWidth().graphicsLayer { translationY = -12.dp.toPx() }.height(8.dp).padding(horizontal = 56.dp).drawBehind {
-                        val gap = 8.dp.toPx(); val h = 2.dp.toPx()
-                        val w = (size.width - gap) / 2
-                        val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
-                        for (i in 0..1) drawRoundRect(lineOff, androidx.compose.ui.geometry.Offset(i * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
-                        val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-                        drawRoundRect(lineOn, androidx.compose.ui.geometry.Offset(pos * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, h), r)
-                    },
-                ) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (i in 0..1) Box(Modifier.weight(1f).fillMaxSize().clickable { scope.launch { pager.animateScrollToPage(i) } })
-                    }
-                }
                 HorizontalPager(
                     pager, Modifier.weight(1f).fillMaxWidth(),
                     beyondViewportPageCount = 1, // keep the other pane alive so a drag started here survives the page flip

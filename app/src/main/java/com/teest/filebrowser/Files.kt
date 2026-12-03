@@ -237,8 +237,11 @@ fun uriFor(ctx: Context, f: File): Uri =
 fun openExternally(ctx: Context, f: File) {
     val i = Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(ctx, f), mimeOf(f))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { ctx.startActivity(chooserFor(ctx, i, f.name)) }
+    runCatching { ctx.startActivity(chooserFor(ctx, i, f.name), noAnim(ctx)) }
 }
+
+fun noAnim(ctx: Context): android.os.Bundle? =
+    runCatching { android.app.ActivityOptions.makeCustomAnimation(ctx, android.R.anim.fade_in, 0).toBundle() }.getOrNull()
 
 fun chooserFor(ctx: Context, i: Intent, title: String): Intent =
     Intent.createChooser(i, title).also { if (ctx !is android.app.Activity) it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
@@ -247,7 +250,7 @@ fun shareFile(ctx: Context, f: File) {
     val i = Intent(Intent.ACTION_SEND).setType(mimeOf(f))
         .putExtra(Intent.EXTRA_STREAM, uriFor(ctx, f))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { ctx.startActivity(chooserFor(ctx, i, f.name)) }
+    runCatching { ctx.startActivity(chooserFor(ctx, i, f.name), noAnim(ctx)) }
 }
 
 fun uniqueFile(dir: File, name: String): File {
