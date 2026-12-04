@@ -81,7 +81,9 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.github.NorthernCaptain:TAndroidLame:1.1") // LAME MP3 encoder
+    implementation("com.github.NorthernCaptain:TAndroidLame:1.1") { // LAME MP3 encoder
+        exclude(group = "com.android.support")
+    }
     // the bundled BouncyCastle (post-quantum tables, several MB) is only needed for public-key PDF encryption
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") { exclude(group = "org.bouncycastle") }
     implementation("com.github.junrar:junrar:7.5.5")
