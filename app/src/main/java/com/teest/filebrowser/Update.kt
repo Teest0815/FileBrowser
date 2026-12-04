@@ -137,4 +137,3 @@ fun UpdateDialog(u: Updater) {
     )
 }
 
-private fun androidx.compose.ui.Modifier.fillMaxWidth() = this.then(androidx.compose.foundation.layout.fillMaxWidth())
