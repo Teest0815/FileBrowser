@@ -69,7 +69,7 @@ fun audioToMp3(ctx: Context, src: File, out: File, kbit: Int): List<File> {
                         val need = (frames * 1.25 + 7200).toInt()
                         if (mp3buf.size < need) mp3buf = ByteArray(need)
                         val bytes = if (channels == 2) l.encodeBufferInterLeaved(shorts, frames, mp3buf)
-                                    else l.encodeBuffer(shorts, shorts, frames, mp3buf)
+                                    else l.encode(shorts, shorts, frames, mp3buf)
                         if (bytes > 0) os.write(mp3buf, 0, bytes)
                     }
                     dec.releaseOutputBuffer(oi, false)
