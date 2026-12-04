@@ -18,11 +18,10 @@ android {
         versionName = "1.$run"
     }
 
-    // One fixed key for every build -> new versions install over old ones without uninstalling.
-    // CI passes the key through secrets (KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD);
-    // locally an optional app/keystore/filebrowser.jks is used; without any key the debug key signs the build.
+    // One fixed key for every official build -> new versions install over old ones without uninstalling.
+    // CI passes it through repository secrets (KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD).
+    // Without a key (own builds, pull requests) the debug key signs the build.
     val envKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { file(it).exists() }
-    val localKeystore = file("keystore/filebrowser.jks").takeIf { it.exists() }
     signingConfigs {
         if (envKeystore != null) {
             create("fixed") {
@@ -30,13 +29,6 @@ android {
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
-            }
-        } else if (localKeystore != null) {
-            create("fixed") {
-                storeFile = localKeystore
-                storePassword = "filebrowser"
-                keyAlias = "filebrowser"
-                keyPassword = "filebrowser"
             }
         }
     }

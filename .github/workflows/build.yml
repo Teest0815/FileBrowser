@@ -27,6 +27,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -37,7 +38,11 @@ jobs:
               echo "KEY_PASSWORD=$KEY_PASSWORD"
             } >> "$GITHUB_ENV"
           else
-            echo "No signing secrets set - using the repository key / debug key."
+            if [ "$EVENT" != "pull_request" ]; then
+              echo "Signing secrets missing - refusing to publish a release with a different key."
+              exit 1
+            fi
+            echo "No signing secrets (pull request) - building with the debug key."
           fi
       - name: Build release APK
         run: gradle assembleRelease --stacktrace
