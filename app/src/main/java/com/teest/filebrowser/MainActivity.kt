@@ -479,7 +479,10 @@ fun openFile(
     if (addRecent) recents.add(f)
     when (kindOf(f)) {
         Kind.Image -> {
-            val imgs = siblings.filter { it.isFile && kindOf(it) == Kind.Image }.ifEmpty { listOf(f) }
+            val pool = if (siblings.size <= 1) {
+                f.parentFile?.listFiles()?.toList()?.let { sortFiles(it.filter { x -> x.isFile }, SortMode.Name, false) } ?: siblings
+            } else siblings
+            val imgs = pool.filter { it.isFile && kindOf(it) == Kind.Image }.let { l -> if (f in l) l else listOf(f) }
             state.stack.add(Screen.ImageView(imgs, imgs.indexOf(f).coerceAtLeast(0)))
         }
         Kind.Pdf -> state.stack.add(Screen.PdfView(f))

@@ -79,6 +79,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculatePan
+import kotlin.math.abs
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -107,7 +109,7 @@ private fun pop(state: AppState) = state.pop()
 
 // ───────────────────────── Images ─────────────────────────
 
-private fun imageSize(f: File): Pair<Int, Int>? {
+fun imageSize(f: File): Pair<Int, Int>? {
     if (f.ext in IMAGE_CUSTOM_EXT) return null
     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     runCatching { android.graphics.BitmapFactory.decodeFile(f.path, o) }
@@ -213,10 +215,40 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         quarterTurns * 90f, androidx.compose.animation.core.tween(280), label = "rot")
     androidx.compose.runtime.LaunchedEffect(quarterTurns) { scale = 1f; offX = 0f; offY = 0f }
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoom, _ ->
-                scale = (scale * zoom).coerceIn(1f, 8f)
-                if (scale > 1f) { offX += pan.x; offY += pan.y } else { offX = 0f; offY = 0f }
+        Modifier.fillMaxSize().pointerInput(quarterTurns, dims, bitmap) {
+            fun clampTo(o: Float, content: Float, view: Float) =
+                if (content <= view) 0f else o.coerceIn(-(content - view) / 2f, (content - view) / 2f)
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val ev = awaitPointerEvent()
+                    val n = ev.changes.count { it.pressed }
+                    if (n >= 2 || scale > 1.01f) {
+                        val zoom = if (n >= 2) ev.calculateZoom() else 1f
+                        val pan = ev.calculatePan()
+                        val vw = size.width.toFloat(); val vh = size.height.toFloat()
+                        val d0 = bitmap?.let { it.width to it.height } ?: dims
+                        var cw = vw; var ch = vh
+                        if (d0 != null) {
+                            val iw = d0.first.toFloat(); val ih = d0.second.toFloat()
+                            val odd = quarterTurns % 2 != 0
+                            val f0 = minOf(vw / iw, vh / ih)
+                            if (odd) {
+                                val g = minOf(vw / ih, vh / iw)
+                                cw = ih * g; ch = iw * g
+                            } else { cw = iw * f0; ch = ih * f0 }
+                        }
+                        val ns = (scale * zoom).coerceIn(1f, 8f)
+                        val c = if (n >= 2) ev.calculateCentroid(useCurrent = true) else androidx.compose.ui.geometry.Offset(vw / 2f, vh / 2f)
+                        val cx = c.x - vw / 2f; val cy = c.y - vh / 2f
+                        val k = ns / scale
+                        val nx = clampTo(cx - k * (cx - offX) + pan.x, cw * ns, vw)
+                        val ny = clampTo(cy - k * (cy - offY) + pan.y, ch * ns, vh)
+                        val movedX = abs(nx - offX) > 0.5f
+                        scale = ns; offX = nx; offY = ny
+                        if (n >= 2 || movedX || abs(pan.y) > abs(pan.x)) ev.changes.forEach { it.consume() }
+                    }
+                } while (ev.changes.any { it.pressed })
             }
         },
         contentAlignment = Alignment.Center,

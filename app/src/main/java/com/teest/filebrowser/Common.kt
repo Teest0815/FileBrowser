@@ -134,6 +134,22 @@ fun ViewerMenu(state: AppState, file: File, extra: @Composable (close: () -> Uni
     var open by remember { mutableStateOf(false) }
     var shortcut by remember { mutableStateOf(false) }
     if (shortcut) ShortcutDialog(file) { shortcut = false }
+    var imgPrint by remember { mutableStateOf(false) }
+    var del by remember { mutableStateOf(false) }
+    val printScope = rememberCoroutineScope()
+    if (imgPrint) ImagePrintDialog(file) { imgPrint = false }
+    if (del) AlertDialog(
+        onDismissRequest = { del = false },
+        title = { Text("Löschen?") },
+        text = { Text("${file.name} wird endgültig gelöscht.") },
+        confirmButton = {
+            TextButton({
+                del = false
+                if (file.delete()) { toast(ctx, "Gelöscht"); state.refresh(); state.pop() } else toast(ctx, "Löschen fehlgeschlagen")
+            }) { Text("Löschen") }
+        },
+        dismissButton = { TextButton({ del = false }) { Text("Abbrechen") } },
+    )
     Box {
         IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
         DropdownMenu(open, { open = false }) {
@@ -149,6 +165,11 @@ fun ViewerMenu(state: AppState, file: File, extra: @Composable (close: () -> Uni
             DropdownMenuItem({ Text("Per WLAN senden …") }, { open = false; state.stack.add(Screen.Share(listOf(file), file.parentFile ?: state.dir)) })
             DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { open = false; shortcut = true })
             DropdownMenuItem({ Text("Öffnen mit …") }, { open = false; openExternally(ctx, file) })
+            if (isPrintable(file)) DropdownMenuItem({ Text("Drucken …") }, {
+                open = false
+                if (kindOf(file) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, file) }
+            })
+            DropdownMenuItem({ Text("Löschen") }, { open = false; del = true })
         }
     }
 }
@@ -322,6 +343,9 @@ fun FileRow(
     if (shortcutDialog) ShortcutDialog(f) { shortcutDialog = false }
     var rename by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
+    var imgPrint by remember { mutableStateOf(false) }
+    val printScope = rememberCoroutineScope()
+    if (imgPrint) ImagePrintDialog(f) { imgPrint = false }
     var details by remember { mutableStateOf(false) }
     val selected = f in state.selected
     val selecting = state.selected.isNotEmpty()
@@ -386,6 +410,10 @@ fun FileRow(
                             DropdownMenuItem({ Text("Als Archiv öffnen") }, { menu = false; state.stack.add(Screen.ArchiveView(f)) })
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
                         DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
+                        if (isPrintable(f)) DropdownMenuItem({ Text("Drucken …") }, {
+                            menu = false
+                            if (kindOf(f) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, f) }
+                        })
                     }
                     DropdownMenuItem({ Text("Per WLAN senden …") }, { menu = false; state.stack.add(Screen.Share(listOf(f), f.parentFile ?: state.dir)) })
                     DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { menu = false; shortcutDialog = true })

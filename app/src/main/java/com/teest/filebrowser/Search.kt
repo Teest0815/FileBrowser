@@ -170,6 +170,7 @@ fun ScrollThumbBox(
     viewport: (Float) -> Float,
     canScroll: () -> Boolean,
     onSeek: (Float) -> Unit,
+    active: () -> Boolean = { true },
     content: @Composable BoxScope.() -> Unit,
 ) {
     var boxH by remember { mutableStateOf(0f) }
@@ -177,7 +178,9 @@ fun ScrollThumbBox(
     var fast by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     val seek by rememberUpdatedState(onSeek)
-    val can by rememberUpdatedState(canScroll)
+    val can0 by rememberUpdatedState(canScroll)
+    val act by rememberUpdatedState(active)
+    val can = { can0() && act() }
     val prog by rememberUpdatedState(progress)
     val vp by rememberUpdatedState(viewport)
     val visible = shown || dragging
@@ -192,7 +195,7 @@ fun ScrollThumbBox(
         }
     }
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "thumbAlpha")
-    val width by animateDpAsState(if (fast || dragging) 10.dp else 4.dp, tween(160), label = "thumbW")
+    val width by animateDpAsState(if (dragging) 10.dp else 4.dp, tween(160), label = "thumbW")
     val padPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
     val minThumb = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
     Box(
@@ -225,14 +228,14 @@ fun ScrollThumbBox(
                     .offset { IntOffset(-4.dp.roundToPx(), (padPx + prog().coerceIn(0f, 1f) * (track - th)).roundToInt()) }
                     .width(width).height(with(androidx.compose.ui.platform.LocalDensity.current) { th.toDp() })
                     .alpha(alpha)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (fast || dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
             )
         }
     }
 }
 
 @Composable
-fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
+fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), active: () -> Boolean = { true }, content: @Composable BoxScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     // The bar's length must not jump while items enter and leave: it is derived from the average item height, not from
     // how many items happen to be (partly) visible.
@@ -266,6 +269,7 @@ fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxS
             val span = state.layoutInfo.totalItemsCount - visibleCount()
             scope.launch { state.scrollToItem((f * span).roundToInt().coerceAtLeast(0)) }
         },
+        active = active,
         content = content,
     )
 }
@@ -302,9 +306,10 @@ fun ThumbLazyColumn(
     modifier: Modifier = Modifier,
     state: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    active: () -> Boolean = { true },
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    LazyScrollThumb(state, modifier) {
+    LazyScrollThumb(state, modifier, active) {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = contentPadding, content = content)
     }
 }
