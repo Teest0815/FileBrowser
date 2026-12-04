@@ -8,7 +8,6 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.RectF as AndroidRectF
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
-import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -268,7 +267,7 @@ fun GalleryScreen(state: AppState) {
                             val step = viewW * stepDivisor
                             val vel = (if (g.mode == GalMode.Helix) v else -v) / step
                             fling = scope.launch {
-                                animateDecay(pos, vel, exponentialDecay(frictionMultiplier = 1.6f)) { value, _ -> pos = value }
+                                animateDecay(pos, vel, androidx.compose.animation.core.FloatExponentialDecaySpec(frictionMultiplier = 1.6f)) { value, _ -> pos = value }
                                 animate(pos, pos.roundToInt().toFloat()) { value, _ -> pos = value }
                                 interacting = false
                             }
