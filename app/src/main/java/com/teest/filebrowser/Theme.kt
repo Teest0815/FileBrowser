@@ -49,6 +49,9 @@ private fun standard(dark: Boolean, accent: Color): ColorScheme =
         surface = Color(0xFF1A1E24),
         surfaceVariant = Color(0xFF262B33),
         onSurfaceVariant = Color(0xFFB0B7C3),
+        secondaryContainer = lerp(accent, Color.Black, 0.5f), onSecondaryContainer = lerp(accent, Color.White, 0.85f),
+        surfaceContainerLowest = Color(0xFF0D1014), surfaceContainerLow = Color(0xFF171B21), surfaceContainer = Color(0xFF1C2127),
+        surfaceContainerHigh = Color(0xFF232830), surfaceContainerHighest = Color(0xFF2A2F38),
     ) else lightColorScheme(
         primary = accent,
         onPrimary = Color.White,
@@ -58,6 +61,9 @@ private fun standard(dark: Boolean, accent: Color): ColorScheme =
         surface = Color.White,
         surfaceVariant = Color(0xFFE9EDF5),
         onSurfaceVariant = Color(0xFF5A6272),
+        secondaryContainer = lerp(accent, Color.White, 0.82f), onSecondaryContainer = lerp(accent, Color.Black, 0.6f),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFD), surfaceContainer = Color(0xFFF0F3F9),
+        surfaceContainerHigh = Color(0xFFE9EDF5), surfaceContainerHighest = Color(0xFFE2E7F0),
     )
 
 private val NothingRed = Color(0xFFD71921)
@@ -74,7 +80,8 @@ private fun nothing(dark: Boolean, accent: Color): ColorScheme {
         background = Color.Black, onBackground = Color.White,
         surface = Color.Black, onSurface = Color.White,
         surfaceVariant = Color(0xFF161616), onSurfaceVariant = Color(0xFFBDBDBD),
-        surfaceContainer = Color(0xFF0E0E0E), surfaceContainerHigh = Color(0xFF161616),
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080808), surfaceContainer = Color(0xFF0E0E0E),
+        surfaceContainerHigh = Color(0xFF161616), surfaceContainerHighest = Color(0xFF1E1E1E),
         outline = Color(0xFF6A6A6A), outlineVariant = Color(0xFF2E2E2E),
     ) else lightColorScheme(
         primary = accent, onPrimary = on,
@@ -85,7 +92,8 @@ private fun nothing(dark: Boolean, accent: Color): ColorScheme {
         background = Color.White, onBackground = Color.Black,
         surface = Color.White, onSurface = Color.Black,
         surfaceVariant = Color(0xFFF1F1F1), onSurfaceVariant = Color(0xFF555555),
-        surfaceContainer = Color(0xFFF6F6F6), surfaceContainerHigh = Color(0xFFEFEFEF),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAFA), surfaceContainer = Color(0xFFF6F6F6),
+        surfaceContainerHigh = Color(0xFFEFEFEF), surfaceContainerHighest = Color(0xFFE8E8E8),
         outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFD6D6D6),
     )
 }

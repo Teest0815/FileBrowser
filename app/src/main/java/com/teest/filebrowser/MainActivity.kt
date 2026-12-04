@@ -371,7 +371,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         drawerState = drawerState,
         gesturesEnabled = top == null,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background, drawerContentColor = MaterialTheme.colorScheme.onBackground, drawerTonalElevation = 0.dp) {
                 Text("Files", Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 NavigationDrawerItem({ Text("Start") }, top == null && state.tab == 0, { go(0) },

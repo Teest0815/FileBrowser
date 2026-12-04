@@ -31,12 +31,15 @@ enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<St
     ZipCreate("Archiv erstellen", "Dateien und Ordner als ZIP, TAR.GZ, TAR.BZ2 oder 7Z", null, listOf("ZIP", "TAR.GZ", "TAR.BZ2", "7Z")),
     ZipExtract("Archiv entpacken", "Archiv in Ordner entpacken", ARCHIVE_ALL_EXT),
     ArchiveToZip("Archiv → ZIP", "7z, RAR, TAR … als ZIP neu packen", ARCHIVE_ALL_EXT),
+    ToMp3("Audio/Video → MP3", "Tonspur von Videos (MP4, MKV …) oder Audiodateien als MP3", VIDEO_EXT + (AUDIO_EXT - MIDI_EXT - "mp3"),
+        listOf("128 kbit/s", "192 kbit/s", "256 kbit/s", "320 kbit/s")),
 }
 
 val defaultExportDir: File get() = File(storageRoot, "Download/FileBrowser")
 
 fun toolFor(f: File): ConvertTool = when {
     f.ext in IMAGE_EXT -> ConvertTool.ImageFormat
+    f.ext in VIDEO_EXT || f.ext in AUDIO_EXT -> ConvertTool.ToMp3
     f.ext == "pdf" -> ConvertTool.PdfToImages
     f.ext in ARCHIVE_ALL_EXT -> ConvertTool.ZipExtract
     f.ext in DOC_CONV_EXT -> ConvertTool.DocToPdf
@@ -113,6 +116,7 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
         ConvertTool.DocToHtml -> for (u in uris) results += documentToHtml(ctx, uriToFile(ctx, u), out)
         ConvertTool.TableToCsv -> for (u in uris) results += tablesToCsv(ctx, uriToFile(ctx, u), out)
         ConvertTool.ArchiveToZip -> for (u in uris) results += archiveToZip(ctx, uriToFile(ctx, u), out)
+        ConvertTool.ToMp3 -> for (u in uris) results += audioToMp3(ctx, uriToFile(ctx, u), out, format.substringBefore(' ').toIntOrNull() ?: 192)
 
         ConvertTool.ImagesToPdf -> {
             val pdf = PdfDocument()

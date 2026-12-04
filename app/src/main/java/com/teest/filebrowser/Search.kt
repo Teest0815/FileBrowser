@@ -188,7 +188,7 @@ fun ScrollThumbBox(
             val now = System.nanoTime(); val dt = ((now - lastT) / 1e9f).coerceAtLeast(0.001f)
             val v = abs(p - last) / dt
             last = p; lastT = now
-            if (can()) { shown = true; fast = v > 0.5f; delay(if (fast) 1600 else 900); shown = false; fast = false }
+            if (can()) { shown = true; if (v > 0.6f) fast = true; delay(if (fast) 1600 else 900); shown = false; fast = false }
         }
     }
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "thumbAlpha")
@@ -234,25 +234,37 @@ fun ScrollThumbBox(
 @Composable
 fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
     val scope = rememberCoroutineScope()
+    // The bar's length must not jump while items enter and leave: it is derived from the average item height, not from
+    // how many items happen to be (partly) visible.
+    fun avgItem(): Float {
+        val v = state.layoutInfo.visibleItemsInfo
+        return if (v.isEmpty()) 1f else (v.sumOf { it.size } / v.size.toFloat()).coerceAtLeast(1f)
+    }
+    fun visibleCount(): Float {
+        val info = state.layoutInfo
+        val vp = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+        return (vp / avgItem()).coerceAtLeast(1f)
+    }
     ScrollThumbBox(
         modifier,
         progress = {
             val info = state.layoutInfo
-            val total = info.totalItemsCount; val vis = info.visibleItemsInfo.size
-            if (total <= vis || total == 0) 0f else {
+            val total = info.totalItemsCount
+            val span = total - visibleCount()
+            if (total == 0 || span <= 0.01f) 0f else {
                 val first = info.visibleItemsInfo.firstOrNull()
                 val frac = if (first != null && first.size > 0) state.firstVisibleItemScrollOffset.toFloat() / first.size else 0f
-                ((state.firstVisibleItemIndex + frac) / (total - vis)).coerceIn(0f, 1f)
+                ((state.firstVisibleItemIndex + frac) / span).coerceIn(0f, 1f)
             }
         },
         viewport = { _ ->
-            val info = state.layoutInfo
-            if (info.totalItemsCount == 0) 1f else (info.visibleItemsInfo.size.toFloat() / info.totalItemsCount).coerceIn(0.02f, 1f)
+            val total = state.layoutInfo.totalItemsCount
+            if (total == 0) 1f else (visibleCount() / total).coerceIn(0.02f, 1f)
         },
-        canScroll = { val i = state.layoutInfo; i.totalItemsCount > i.visibleItemsInfo.size && i.visibleItemsInfo.isNotEmpty() },
+        canScroll = { state.layoutInfo.totalItemsCount > visibleCount() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
         onSeek = { f ->
-            val i = state.layoutInfo
-            scope.launch { state.scrollToItem((f * (i.totalItemsCount - i.visibleItemsInfo.size)).roundToInt().coerceAtLeast(0)) }
+            val span = state.layoutInfo.totalItemsCount - visibleCount()
+            scope.launch { state.scrollToItem((f * span).roundToInt().coerceAtLeast(0)) }
         },
         content = content,
     )
@@ -264,7 +276,7 @@ fun PagerScrollThumb(state: PagerState, modifier: Modifier = Modifier.fillMaxSiz
     ScrollThumbBox(
         modifier,
         progress = { if (state.pageCount <= 1) 0f else ((state.currentPage + state.currentPageOffsetFraction) / (state.pageCount - 1)).coerceIn(0f, 1f) },
-        viewport = { _ -> if (state.pageCount == 0) 1f else (1f / state.pageCount).coerceIn(0.02f, 1f) },
+        viewport = { _ -> 0f },
         canScroll = { state.pageCount > 1 },
         onSeek = { f -> scope.launch { state.scrollToPage((f * (state.pageCount - 1)).roundToInt()) } },
         content = content,

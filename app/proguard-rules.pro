@@ -24,3 +24,7 @@
 -allowaccessmodification
 -repackageclasses ''
 -optimizationpasses 5
+
+# LAME (JNI)
+-keep class com.naman14.androidlame.** { *; }
+-dontwarn com.naman14.androidlame.**

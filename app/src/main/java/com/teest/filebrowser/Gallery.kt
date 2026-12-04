@@ -56,6 +56,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -86,7 +88,7 @@ val LocalSettings = staticCompositionLocalOf<SettingsStore?> { null }
 const val ACTION_OPEN_GALLERY = "com.teest.filebrowser.OPEN_GALLERY"
 
 enum class GalOrder(val label: String) { Name("Name"), Date("Datum (neueste zuerst)"), Random("Zufällig") }
-enum class GalMode(val label: String) { Ring("Ring"), Helix("Spirale"), Coverflow("Coverflow") }
+enum class GalMode(val label: String) { Ring("Ring"), Helix("Spirale"), Coverflow("Coverflow"), Tunnel("Tunnel") }
 
 /** All settings of the 3D gallery; every change is written to SharedPreferences right away. */
 class GalleryPrefs(ctx: Context) {
@@ -136,17 +138,25 @@ private fun wrap(i: Int, p: Float, n: Int): Float {
     return d
 }
 
-/** The 3D scene: photos on a ring / spiral / cover-flow. Positions are computed while placing, so scrolling never recomposes. */
+/** The 3D scene: photos on a ring / spiral / cover-flow / tunnel. Positions are computed while placing, so scrolling never recomposes. */
 @Composable
-private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap: (Int) -> Unit, modifier: Modifier) {
+private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, vel: () -> Float, onTap: (Int) -> Unit, modifier: Modifier) {
     val ctx = LocalContext.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Layout(
         content = {
             files.forEachIndexed { i, f ->
                 val req = remember(f) { ImageRequest.Builder(ctx).data(f).size(420).build() }
-                Box(Modifier.clip(shape).background(Color(0xFF222222)).border(1.dp, Color.White.copy(alpha = 0.18f), shape).clickable { onTap(i) }) {
+                Box(
+                    Modifier.shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black).clip(shape)
+                        .background(Color(0xFF222222))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.06f))), shape)
+                        .clickable { onTap(i) },
+                ) {
                     AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    // soft light from the top, a bit of shade at the bottom
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.28f)))))
                 }
             }
         },
@@ -161,39 +171,62 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
         val n = placeables.size
         layout(w, h) {
             val p = pos()
+            val v = vel().coerceIn(-1.2f, 1.2f)
             val dens = density
             for (i in 0 until n) {
-                val d = wrap(i, p, n)
-                var x: Float; var y = 0f; var s: Float; var rot: Float; var a: Float; var z: Float
+                var d = wrap(i, p, n)
+                var x: Float; var y: Float; var s: Float; var rotY: Float; var rotX = 0f; var rotZ = -v * 5f; var a: Float; var z: Float
                 when (mode) {
                     GalMode.Ring, GalMode.Helix -> {
                         val step = (2 * PI / (if (mode == GalMode.Ring) max(n, 7) else min(max(n, 9), 14))).toFloat()
                         val th = d * step
                         val r = w * 0.40f
                         val depth = (1f - cos(th)) / 2f
-                        x = r * sin(th)
-                        s = 1f - 0.55f * depth
-                        rot = (-th * 180f / PI.toFloat() * 0.75f).coerceIn(-70f, 70f)
-                        a = 0.22f + 0.78f * (1f - depth) * (1f - depth)
+                        val persp = 1f / (1f + 0.95f * depth)           // real perspective: farther = smaller and closer to the centre
+                        val pop = 1f + 0.14f * (1f - min(abs(d), 1f))     // the front card grows a little
+                        x = r * sin(th) * persp * 1.08f
+                        s = persp * pop
+                        rotY = (-th * 180f / PI.toFloat() * 0.8f).coerceIn(-72f, 72f)
+                        a = 0.18f + 0.82f * (1f - depth) * (1f - depth).let { it * 0.5f + 0.5f }
                         z = cos(th)
-                        y = if (mode == GalMode.Helix) d * ch * 0.30f else -depth * ch * 0.10f
+                        val bob = sin(p * 1.3f + i * 0.9f) * ch * 0.018f      // slow floating
+                        y = if (mode == GalMode.Helix) d * ch * 0.30f + bob else -depth * ch * 0.12f + bob
+                        rotX = if (mode == GalMode.Helix) 0f else 7f * depth
                         if (abs(y) > h) continue
                     }
                     GalMode.Coverflow -> {
                         val ad = abs(d)
                         if (ad > 6f) continue
                         val sg = if (d < 0) -1f else 1f
-                        x = sg * (min(ad, 1f) * cw * 0.62f + max(ad - 1f, 0f) * cw * 0.30f)
-                        rot = -d.coerceIn(-1f, 1f) * 58f
-                        s = 1f - 0.09f * min(ad, 3f)
+                        x = sg * (min(ad, 1f) * cw * 0.66f + max(ad - 1f, 0f) * cw * 0.30f)
+                        rotY = -d.coerceIn(-1f, 1f) * 62f
+                        s = (1f - 0.09f * min(ad, 3f)) * (1f + 0.10f * (1f - min(ad, 1f)))
                         a = 1f - 0.16f * min(ad, 4f)
                         z = -ad
+                        y = -(1f - min(ad, 1f)) * ch * 0.03f
+                    }
+                    GalMode.Tunnel -> {
+                        // photos fly towards the viewer along a gentle spiral
+                        val dd = (((i - p) % n + n) % n) - 1.2f
+                        if (dd > 7f) continue
+                        val near = max(dd, 0f)
+                        s = if (dd < 0) 1f + (-dd) * 0.55f else 1f / (1f + 0.55f * near)
+                        a = if (dd < 0) (1f - (-dd) / 1.2f).coerceIn(0f, 1f) else (1f / (1f + 0.30f * near)).coerceIn(0.1f, 1f)
+                        val ang = dd * 0.85f + p * 0.25f
+                        x = sin(ang) * w * 0.20f * s
+                        y = cos(ang * 1.1f) * h * 0.07f * s
+                        rotY = -sin(ang) * 24f
+                        rotX = cos(ang) * 6f
+                        rotZ = sin(ang * 0.7f) * 4f - v * 5f
+                        z = -dd
+                        d = dd
                     }
                 }
                 val px = (w / 2f + x - cw / 2f).toInt(); val py = (h / 2f + y - ch / 2f).toInt()
                 placeables[i].placeWithLayer(px, py, zIndex = z) {
-                    alpha = a.coerceIn(0f, 1f); scaleX = s; scaleY = s; rotationY = rot
-                    cameraDistance = 14f * dens
+                    alpha = a.coerceIn(0f, 1f); scaleX = s; scaleY = s
+                    rotationY = rotY; rotationX = rotX; rotationZ = rotZ
+                    cameraDistance = 18f * dens
                 }
             }
         }
@@ -212,6 +245,7 @@ fun GalleryScreen(state: AppState) {
     var pos by remember { mutableFloatStateOf(0f) }
     var interacting by remember { mutableStateOf(false) }
     var fling by remember { mutableStateOf<Job?>(null) }
+    var vel by remember { mutableFloatStateOf(0f) }
     val list = files.orEmpty()
     val n = list.size
 
@@ -224,6 +258,18 @@ fun GalleryScreen(state: AppState) {
                 pos += g.speed * (t - last) / 1e9f
                 last = t
             }
+        }
+    }
+
+    // smoothed rotation speed (items per second) -> cards lean into the movement
+    LaunchedEffect(Unit) {
+        var last = pos; var lastT = withFrameNanos { it }
+        while (true) {
+            val t = withFrameNanos { it }
+            val dt = ((t - lastT) / 1e9f).coerceAtLeast(0.001f)
+            val inst = (pos - last) / dt
+            vel += (inst - vel) * 0.12f
+            last = pos; lastT = t
         }
     }
 
@@ -248,8 +294,15 @@ fun GalleryScreen(state: AppState) {
         } else {
             val stepDivisor = if (g.mode == GalMode.Coverflow) 0.30f else 0.17f
             var viewW by remember { mutableFloatStateOf(1080f) }
+            val front by remember(n) { androidx.compose.runtime.derivedStateOf { ((pos.roundToInt() % n) + n) % n } }
+            // blurred, enlarged copy of the front photo as ambient light behind the scene
+            AsyncImage(
+                remember(list, front) { ImageRequest.Builder(ctx).data(list[front.coerceIn(0, list.lastIndex)]).size(40).crossfade(350).build() },
+                null, Modifier.fillMaxSize().alpha(0.38f), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
             Gallery3D(
-                list, g.mode, { pos },
+                list, g.mode, { pos }, { vel },
                 onTap = { i ->
                     val d = wrap(i, pos, n)
                     if (abs(d) < 0.5f) state.stack.add(Screen.ImageView(list, i)) else settle(pos + d)
@@ -260,22 +313,21 @@ fun GalleryScreen(state: AppState) {
                         orientation = if (g.mode == GalMode.Helix) Orientation.Vertical else Orientation.Horizontal,
                         state = rememberDraggableState { dx ->
                             val step = viewW * stepDivisor
-                            pos -= if (g.mode == GalMode.Helix) -dx / step else dx / step
+                            pos -= dx / step
                         },
                         onDragStarted = { fling?.cancel(); interacting = true },
                         onDragStopped = { v ->
                             val step = viewW * stepDivisor
-                            val vel = (if (g.mode == GalMode.Helix) v else -v) / step
+                            val v0 = -v / step
                             fling = scope.launch {
-                                animateDecay(pos, vel, androidx.compose.animation.core.FloatExponentialDecaySpec(frictionMultiplier = 1.6f)) { value, _ -> pos = value }
+                                animateDecay(pos, v0, androidx.compose.animation.core.FloatExponentialDecaySpec(frictionMultiplier = 1.6f)) { value, _ -> pos = value }
                                 animate(pos, pos.roundToInt().toFloat()) { value, _ -> pos = value }
                                 interacting = false
                             }
                         },
                     ),
             )
-            val cur = (((pos.roundToInt() % n) + n) % n) + 1
-            Text("$cur / $n", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), color = Color.White.copy(alpha = 0.75f),
+            Text("${front + 1} / $n", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), color = Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.labelLarge)
         }
         // top buttons
