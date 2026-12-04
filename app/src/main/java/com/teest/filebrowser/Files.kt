@@ -139,10 +139,10 @@ fun hasAllFilesAccess(): Boolean =
     if (android.os.Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
     else true // below API 30 the classic runtime permission is requested separately
 
-fun listDir(dir: File, showHidden: Boolean, sort: SortMode): List<File> =
-    sortFiles(dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }, sort)
+fun listDir(dir: File, showHidden: Boolean, sort: SortMode, desc: Boolean = false): List<File> =
+    sortFiles(dir.listFiles()?.toList().orEmpty().filter { showHidden || !it.name.startsWith(".") }, sort, desc)
 
-fun sortFiles(all: List<File>, sort: SortMode): List<File> {
+fun sortFiles(all: List<File>, sort: SortMode, desc: Boolean = false): List<File> {
     // read modified/size once per file instead of on every comparison
     val keyed = when (sort) {
         SortMode.Name -> all.map { it to it.name.lowercase() as Comparable<*> }
@@ -151,7 +151,11 @@ fun sortFiles(all: List<File>, sort: SortMode): List<File> {
     }
     @Suppress("UNCHECKED_CAST")
     val cmp = compareBy<Pair<File, Comparable<*>>>({ !it.first.isDirectory }, { it.second as Comparable<Any> })
-    return keyed.sortedWith(cmp).map { it.first }
+    val sorted = keyed.sortedWith(cmp).map { it.first }
+    if (!desc) return sorted
+    // reversed order, folders stay on top
+    val (dirs, files) = sorted.partition { it.isDirectory }
+    return dirs.reversed() + files.reversed()
 }
 
 data class Volume(val name: String, val root: File)

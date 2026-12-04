@@ -192,6 +192,9 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                                     DropdownMenuItem({ Text(m.label + if (m == state.sort) "  ✓" else "") },
                                         { state.sort = m; sortMenu = false })
                                 }
+                                androidx.compose.material3.HorizontalDivider()
+                                DropdownMenuItem({ Text("Umgekehrte Reihenfolge" + if (state.sortDesc) "  ✓" else "") },
+                                    { state.sortDesc = !state.sortDesc; sortMenu = false })
                             }
                         }
                     }
@@ -327,13 +330,13 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
     val pane = state.panes[idx]
     val listing = remember(d) { mutableStateOf<List<File>?>(null) }
     // the folder opens immediately; entries show up as soon as they are read (names first, final sort after)
-    LaunchedEffect(d, state.version, state.showHidden, state.sort) {
+    LaunchedEffect(d, state.version, state.showHidden, state.sort, state.sortDesc) {
         val all = withContext(Dispatchers.IO) {
             d.listFiles()?.filter { state.showHidden || !it.name.startsWith(".") } ?: emptyList()
         }
         repeat(2) { androidx.compose.runtime.withFrameNanos { } } // let the slide start before the list is composed
         if (listing.value == null) listing.value = withContext(Dispatchers.Default) { all.sortedBy { it.name.lowercase() } }
-        listing.value = withContext(Dispatchers.Default) { sortFiles(all, state.sort) }
+        listing.value = withContext(Dispatchers.Default) { sortFiles(all, state.sort, state.sortDesc) }
     }
     val all = listing.value
     val filtering = pane.filterOpen && (pane.filterQuery.isNotBlank() || pane.filterType != FileFilter.All)
@@ -347,7 +350,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
             shown.isEmpty() -> Text(
                 if (filtering) "Keine Treffer" else "Dieser Ordner ist leer", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> LazyColumn(
+            else -> ThumbLazyColumn(
                 Modifier.fillMaxSize(), state = state.listState("dir$idx:" + d.path),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {

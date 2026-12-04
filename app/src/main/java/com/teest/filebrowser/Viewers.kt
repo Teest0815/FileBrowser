@@ -24,6 +24,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
@@ -262,10 +266,47 @@ fun TextViewer(state: AppState, file: File) {
             }.getOrElse { androidx.compose.ui.text.AnnotatedString("Datei konnte nicht gelesen werden.") }
         }
     }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var idx by remember { mutableIntStateOf(0) }
+    val vscroll = rememberScrollState()
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    var viewH by remember { mutableFloatStateOf(0f) }
+    val matches by produceState(emptyList<Int>(), content, query) {
+        val c0 = content
+        value = if (c0 == null || query.isBlank()) emptyList() else withContext(Dispatchers.Default) {
+            val out = ArrayList<Int>(); var from = 0
+            while (out.size < 5000) {
+                val i = c0.text.indexOf(query, from, ignoreCase = true)
+                if (i < 0) break
+                out.add(i); from = i + query.length.coerceAtLeast(1)
+            }
+            out
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(matches) { idx = 0 }
+    val shownText = remember(content, matches, query) {
+        val c0 = content
+        if (c0 == null || matches.isEmpty()) c0 else androidx.compose.ui.text.buildAnnotatedString {
+            append(c0)
+            matches.forEach { addStyle(androidx.compose.ui.text.SpanStyle(background = Color(0x66FFEB3B)), it, it + query.length) }
+        }
+    }
+    val padPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+    androidx.compose.runtime.LaunchedEffect(idx, matches, layout) {
+        val l = layout
+        if (matches.isNotEmpty() && l != null) {
+            val off = matches[idx.coerceIn(0, matches.lastIndex)].coerceAtMost((l.layoutInput.text.length - 1).coerceAtLeast(0))
+            val top = l.getLineTop(l.getLineForOffset(off))
+            vscroll.animateScrollTo((top + padPx - viewH / 3f).toInt().coerceAtLeast(0))
+        }
+    }
+    fun closeSearch() { searchOpen = false; query = "" }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { pop(state) }) {
+                IconButton({ if (searchOpen) closeSearch() else searchOpen = true }) { Icon(Icons.Filled.Search, "Suchen") }
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Schriftgröße ändern") }, { size = if (size >= 22f) 10f else size + 3f; close() },
                         leadingIcon = { Icon(Icons.Filled.TextFields, null) })
@@ -273,7 +314,7 @@ fun TextViewer(state: AppState, file: File) {
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.padding(pad).fillMaxSize().onSizeChanged { viewH = it.height.toFloat() }) {
             val c = content
             if (c == null) AppCircularProgress(Modifier.align(Alignment.Center))
             else {
@@ -282,15 +323,32 @@ fun TextViewer(state: AppState, file: File) {
                 val style = androidx.compose.ui.text.TextStyle(
                     fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.4f).sp,
                     color = MaterialTheme.colorScheme.onBackground)
-                Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                ScrollStateThumb(vscroll) {
+                Row(Modifier.fillMaxSize().verticalScroll(vscroll).padding(vertical = 12.dp)) {
                     Text(gutter, Modifier.padding(horizontal = 8.dp), style = style.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.End))
                     SelectionContainer(Modifier.weight(1f)) {
-                        Text(c, Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp), style = style, softWrap = false)
+                        Text(shownText ?: c, Modifier.horizontalScroll(rememberScrollState())
+                            .drawBehind {
+                                val l = layout
+                                if (l != null && matches.isNotEmpty()) {
+                                    val m = matches[idx.coerceIn(0, matches.lastIndex)]
+                                    if (m + query.length <= l.layoutInput.text.length)
+                                        drawPath(l.getPathForRange(m, m + query.length), Color(0xAAFF9800))
+                                }
+                            }.padding(end = 16.dp), style = style, softWrap = false, onTextLayout = { layout = it })
                     }
                 }
+                }
             }
+            SearchPill(
+                searchOpen, query, { query = it }, {},
+                status = when { matches.isNotEmpty() -> "${idx + 1}/${matches.size}"; query.isNotBlank() -> "Keine Treffer"; else -> null },
+                statusError = matches.isEmpty() && query.isNotBlank(), canNavigate = matches.isNotEmpty(),
+                onPrev = { idx = (idx - 1 + matches.size) % matches.size }, onNext = { idx = (idx + 1) % matches.size },
+                onClose = { closeSearch() },
+            )
         }
     }
 }

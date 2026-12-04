@@ -1,0 +1,298 @@
+package com.teest.filebrowser
+
+import android.webkit.WebView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+// ───────────── search bar that grows out of the top-bar search button ─────────────
+
+private val SearchOrigin = TransformOrigin(0.82f, 0f)
+
+@Composable
+fun BoxScope.SearchPill(
+    visible: Boolean, query: String, onQuery: (String) -> Unit, onSubmit: () -> Unit,
+    status: String?, statusError: Boolean = false, busy: Boolean = false, canNavigate: Boolean = false,
+    onPrev: () -> Unit = {}, onNext: () -> Unit = {}, onClose: () -> Unit,
+) {
+    BackHandler(enabled = visible) { onClose() }
+    val focus = remember { FocusRequester() }
+    val fm = LocalFocusManager.current
+    LaunchedEffect(visible) { if (visible) { delay(120); runCatching { focus.requestFocus() } } else fm.clearFocus() }
+    AnimatedVisibility(
+        visible, Modifier.align(Alignment.TopCenter),
+        enter = fadeIn(tween(160)) + scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.15f, transformOrigin = SearchOrigin),
+        exit = fadeOut(tween(140)) + scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.15f, transformOrigin = SearchOrigin),
+    ) {
+        Surface(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, shadowElevation = 4.dp,
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextField(
+                    query, onQuery, Modifier.weight(1f).focusRequester(focus),
+                    placeholder = { Text("Suchen") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                )
+                if (busy) AppCircularProgress(Modifier.padding(8.dp).size(22.dp))
+                else if (status != null) Text(status, style = MaterialTheme.typography.labelLarge,
+                    color = if (statusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 4.dp))
+                if (canNavigate) {
+                    IconButton(onPrev) { Icon(Icons.Filled.KeyboardArrowUp, "Vorheriger Treffer") }
+                    IconButton(onNext) { Icon(Icons.Filled.KeyboardArrowDown, "Nächster Treffer") }
+                } else IconButton(onSubmit) { Icon(Icons.Filled.Search, "Suchen") }
+                IconButton(onClose) { Icon(Icons.Filled.Close, "Suche schließen") }
+            }
+        }
+    }
+}
+
+/** Search inside a [WebView] (documents, e-books, mail, html) using the built-in find API. */
+class WebSearch {
+    var wv: WebView? = null
+    var open by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var total by mutableStateOf(0)
+    var current by mutableStateOf(0)
+    var searched by mutableStateOf(false)
+
+    fun attach(w: WebView) {
+        wv = w
+        w.setFindListener { active, count, done ->
+            if (done) { current = active; total = count; searched = true }
+        }
+    }
+    fun run() { searched = false; if (query.isBlank()) { wv?.clearMatches(); total = 0 } else wv?.findAllAsync(query) }
+    fun next(fwd: Boolean) { wv?.findNext(fwd) }
+    fun close() { open = false; query = ""; total = 0; searched = false; wv?.clearMatches() }
+    val status: String? get() = when {
+        total > 0 -> "${current + 1}/$total"
+        searched && query.isNotBlank() -> "Keine Treffer"
+        else -> null
+    }
+}
+
+@Composable
+fun WebSearchAction(s: WebSearch) {
+    IconButton({ if (s.open) s.close() else s.open = true }) { Icon(Icons.Filled.Search, "Suchen") }
+}
+
+@Composable
+fun BoxScope.WebSearchOverlay(s: WebSearch) {
+    SearchPill(s.open, s.query, { s.query = it; s.run() }, { s.run() }, s.status, statusError = s.total == 0,
+        canNavigate = s.total > 0, onPrev = { s.next(false) }, onNext = { s.next(true) }, onClose = { s.close() })
+}
+
+// ───────────── scroll indicator + fast-scroll handle ─────────────
+
+/**
+ * Wraps scrollable [content]: while it scrolls a slim bar on the right shows the position; when scrolling fast (or
+ * touched) it grows into a handle that can be dragged to jump anywhere – like in browsers and chat apps.
+ */
+@Composable
+fun ScrollThumbBox(
+    modifier: Modifier,
+    progress: () -> Float,
+    viewport: (Float) -> Float,
+    canScroll: () -> Boolean,
+    onSeek: (Float) -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    var boxH by remember { mutableStateOf(0f) }
+    var shown by remember { mutableStateOf(false) }
+    var fast by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    val seek by rememberUpdatedState(onSeek)
+    val can by rememberUpdatedState(canScroll)
+    val prog by rememberUpdatedState(progress)
+    val vp by rememberUpdatedState(viewport)
+    val visible = shown || dragging
+    val visibleNow by rememberUpdatedState(visible)
+    LaunchedEffect(Unit) {
+        var last = prog(); var lastT = System.nanoTime()
+        snapshotFlow { prog() }.drop(1).collectLatest { p ->
+            val now = System.nanoTime(); val dt = ((now - lastT) / 1e9f).coerceAtLeast(0.001f)
+            val v = abs(p - last) / dt
+            last = p; lastT = now
+            if (can()) { shown = true; fast = v > 0.5f; delay(if (fast) 1600 else 900); shown = false; fast = false }
+        }
+    }
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "thumbAlpha")
+    val width by animateDpAsState(if (fast || dragging) 10.dp else 4.dp, tween(160), label = "thumbW")
+    val padPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
+    val minThumb = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+    Box(
+        modifier.onSizeChanged { boxH = it.height.toFloat() }.pointerInput(Unit) {
+            val touch = 36.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!visibleNow || !can() || down.position.x < size.width - touch) return@awaitEachGesture
+                down.consume(); dragging = true
+                fun at(y: Float) {
+                    val track = boxH - 2 * padPx
+                    val th = max(minThumb, vp(track) * track).coerceAtMost(track)
+                    seek(((y - padPx - th / 2f) / (track - th).coerceAtLeast(1f)).coerceIn(0f, 1f))
+                }
+                at(down.position.y)
+                do {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    ev.changes.forEach { if (it.pressed) at(it.position.y); it.consume() }
+                } while (ev.changes.any { it.pressed })
+                dragging = false
+            }
+        },
+    ) {
+        content()
+        if (alpha > 0.01f && boxH > 0f && can()) {
+            val track = boxH - 2 * padPx
+            val th = max(minThumb, vp(track) * track).coerceAtMost(track)
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .offset { IntOffset(-4.dp.roundToPx(), (padPx + prog().coerceIn(0f, 1f) * (track - th)).roundToInt()) }
+                    .width(width).height(with(androidx.compose.ui.platform.LocalDensity.current) { th.toDp() })
+                    .alpha(alpha)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (fast || dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
+            )
+        }
+    }
+}
+
+@Composable
+fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    ScrollThumbBox(
+        modifier,
+        progress = {
+            val info = state.layoutInfo
+            val total = info.totalItemsCount; val vis = info.visibleItemsInfo.size
+            if (total <= vis || total == 0) 0f else {
+                val first = info.visibleItemsInfo.firstOrNull()
+                val frac = if (first != null && first.size > 0) state.firstVisibleItemScrollOffset.toFloat() / first.size else 0f
+                ((state.firstVisibleItemIndex + frac) / (total - vis)).coerceIn(0f, 1f)
+            }
+        },
+        viewport = { _ ->
+            val info = state.layoutInfo
+            if (info.totalItemsCount == 0) 1f else (info.visibleItemsInfo.size.toFloat() / info.totalItemsCount).coerceIn(0.02f, 1f)
+        },
+        canScroll = { val i = state.layoutInfo; i.totalItemsCount > i.visibleItemsInfo.size && i.visibleItemsInfo.isNotEmpty() },
+        onSeek = { f ->
+            val i = state.layoutInfo
+            scope.launch { state.scrollToItem((f * (i.totalItemsCount - i.visibleItemsInfo.size)).roundToInt().coerceAtLeast(0)) }
+        },
+        content = content,
+    )
+}
+
+@Composable
+fun PagerScrollThumb(state: PagerState, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    ScrollThumbBox(
+        modifier,
+        progress = { if (state.pageCount <= 1) 0f else ((state.currentPage + state.currentPageOffsetFraction) / (state.pageCount - 1)).coerceIn(0f, 1f) },
+        viewport = { _ -> if (state.pageCount == 0) 1f else (1f / state.pageCount).coerceIn(0.02f, 1f) },
+        canScroll = { state.pageCount > 1 },
+        onSeek = { f -> scope.launch { state.scrollToPage((f * (state.pageCount - 1)).roundToInt()) } },
+        content = content,
+    )
+}
+
+@Composable
+fun ScrollStateThumb(state: ScrollState, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable BoxScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    ScrollThumbBox(
+        modifier,
+        progress = { if (state.maxValue <= 0) 0f else state.value.toFloat() / state.maxValue },
+        viewport = { track -> if (state.maxValue <= 0) 1f else (track / (track + state.maxValue)).coerceIn(0.02f, 1f) },
+        canScroll = { state.maxValue > 0 },
+        onSeek = { f -> scope.launch { state.scrollTo((f * state.maxValue).roundToInt()) } },
+        content = content,
+    )
+}
+
+/** A LazyColumn with the scroll indicator / fast-scroll handle. */
+@Composable
+fun ThumbLazyColumn(
+    modifier: Modifier = Modifier,
+    state: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    LazyScrollThumb(state, modifier) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = contentPadding, content = content)
+    }
+}

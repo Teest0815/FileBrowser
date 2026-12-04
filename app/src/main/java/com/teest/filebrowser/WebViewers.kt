@@ -62,7 +62,7 @@ private fun isDarkTheme() = MaterialTheme.colorScheme.background.luminance() < 0
 @Composable
 fun WebPage(
     url: String, js: Boolean, network: Boolean, modifier: Modifier = Modifier,
-    onFinished: ((WebView) -> Unit)? = null,
+    onFinished: ((WebView) -> Unit)? = null, search: WebSearch? = null,
 ) {
     val ctx = LocalContext.current
     var wv by remember { mutableStateOf<WebView?>(null) }
@@ -148,6 +148,7 @@ fun WebPage(
                 tag = url
                 loadUrl(url)
                 wv = this
+                search?.attach(this)
             }
         },
         update = { if (it.tag != url) { it.tag = url; it.loadUrl(url) } },
@@ -166,10 +167,11 @@ fun DocViewer(state: AppState, file: File) {
     val page by produceState<Result<File>?>(null, file, dark) {
         value = withContext(Dispatchers.IO) { runCatching { renderDocument(ctx, file, dark) } }
     }
+    val ws = remember { WebSearch() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
+            BackTopBar(file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -178,8 +180,9 @@ fun DocViewer(state: AppState, file: File) {
                 r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 r.isFailure -> Text("Dokument konnte nicht angezeigt werden:\n${r.exceptionOrNull()?.message}",
                     Modifier.align(Alignment.Center).padding(24.dp))
-                else -> WebPage(fileUrl(r.getOrThrow()), js = false, network = false, modifier = Modifier.fillMaxSize())
+                else -> WebPage(fileUrl(r.getOrThrow()), js = false, network = false, modifier = Modifier.fillMaxSize(), search = ws)
             }
+            WebSearchOverlay(ws)
         }
     }
 }
@@ -189,10 +192,12 @@ fun DocViewer(state: AppState, file: File) {
 @Composable
 fun WebFileViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
+    val ws = remember { WebSearch() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) {
+                WebSearchAction(ws)
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Quelltext anzeigen") }, { state.stack.add(Screen.TextView(file)); close() },
                         leadingIcon = { Icon(Icons.Filled.Code, null) })
@@ -200,7 +205,10 @@ fun WebFileViewer(state: AppState, file: File) {
             }
         },
     ) { pad ->
-        WebPage(fileUrl(file), js = true, network = true, modifier = Modifier.padding(pad).fillMaxSize())
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            WebPage(fileUrl(file), js = true, network = true, modifier = Modifier.fillMaxSize(), search = ws)
+            WebSearchOverlay(ws)
+        }
     }
 }
 
@@ -241,10 +249,12 @@ fun EpubViewer(state: AppState, file: File) {
     }
     var idx by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    val ws = remember { WebSearch() }
+    androidx.compose.runtime.LaunchedEffect(idx) { ws.close() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(book?.getOrNull()?.title ?: file.name, { state.pop() }) { ViewerMenu(state, file) }
+            BackTopBar(book?.getOrNull()?.title ?: file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
         },
         bottomBar = {
             val b = book?.getOrNull()
@@ -273,7 +283,7 @@ fun EpubViewer(state: AppState, file: File) {
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> {
                     val chapter = r.getOrThrow().chapters[idx.coerceIn(0, r.getOrThrow().chapters.lastIndex)].second
-                    WebPage(fileUrl(chapter), js = dark, network = false, modifier = Modifier.fillMaxSize(),
+                    WebPage(fileUrl(chapter), js = dark, network = false, modifier = Modifier.fillMaxSize(), search = ws,
                         onFinished = { w ->
                             if (dark) w.evaluateJavascript(
                                 "document.documentElement.style.background='#121212';document.body.style.background='#121212';" +
@@ -281,6 +291,7 @@ fun EpubViewer(state: AppState, file: File) {
                         })
                 }
             }
+            WebSearchOverlay(ws)
         }
     }
 }
@@ -292,6 +303,7 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
     val ctx = LocalContext.current
     val dark = isDarkTheme()
     val scope = rememberCoroutineScope()
+    val ws = remember { WebSearch() }
     val result by produceState<Result<Pair<MailMessage, File>>?>(null, file, dark) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -306,7 +318,7 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
+            BackTopBar(file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
         },
         bottomBar = {
             val m = result?.getOrNull()?.first
@@ -339,8 +351,9 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
                 r == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 r.isFailure -> Text("Nachricht konnte nicht gelesen werden:\n${r.exceptionOrNull()?.message}",
                     Modifier.align(Alignment.Center).padding(24.dp))
-                else -> WebPage(fileUrl(r.getOrThrow().second), js = false, network = false, modifier = Modifier.fillMaxSize())
+                else -> WebPage(fileUrl(r.getOrThrow().second), js = false, network = false, modifier = Modifier.fillMaxSize(), search = ws)
             }
+            WebSearchOverlay(ws)
         }
     }
 }

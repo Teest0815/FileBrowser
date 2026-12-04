@@ -137,7 +137,8 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     var convertTool by mutableStateOf<ConvertTool?>(null)
     var convertInputs by mutableStateOf<List<File>>(emptyList())
     var convertResults by mutableStateOf<List<File>>(emptyList())
-    var exportDir by mutableStateOf(defaultExportDir)
+    var exportDir by mutableStateOf(settings.exportPath?.let { File(it) }?.takeIf { it.isDirectory } ?: defaultExportDir)
+    var sortDesc by mutableStateOf(settings.sortDesc)
 
     // directory shown inside the in-app pickers
     var pickDir by mutableStateOf(storageRoot)
@@ -326,6 +327,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
     LaunchedEffect(state.tab, state.stack.size) { state.selected.clear() }
     LaunchedEffect(state.showHidden) { settings.showHidden = state.showHidden }
     LaunchedEffect(state.sort) { settings.sort = state.sort }
+    LaunchedEffect(state.sortDesc) { settings.sortDesc = state.sortDesc }
+    LaunchedEffect(state.exportDir) { settings.exportPath = state.exportDir.path }
 
     BackHandler(
         enabled = drawerState.isOpen || state.selected.isNotEmpty() || state.stack.isNotEmpty() || state.tab != 0

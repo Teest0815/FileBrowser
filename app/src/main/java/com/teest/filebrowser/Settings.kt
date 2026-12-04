@@ -103,6 +103,14 @@ class SettingsStore(ctx: Context) {
         get() = prefs.getBoolean("hidden", false)
         set(v) { prefs.edit().putBoolean("hidden", v).apply() }
 
+    var sortDesc: Boolean
+        get() = prefs.getBoolean("sortDesc", false)
+        set(v) { prefs.edit().putBoolean("sortDesc", v).apply() }
+
+    var exportPath: String?
+        get() = prefs.getString("exportDir", null)
+        set(v) { prefs.edit().putString("exportDir", v).apply() }
+
     var sort: SortMode
         get() = SortMode.entries.firstOrNull { it.name == prefs.getString("sort", "Name") } ?: SortMode.Name
         set(v) { prefs.edit().putString("sort", v.name).apply() }
@@ -208,6 +216,25 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
+            Row(Modifier.fillMaxWidth().clickable { state.sortDesc = !state.sortDesc }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Umgekehrte Reihenfolge")
+                Switch(state.sortDesc, { state.sortDesc = it })
+            }
+
+            Section("Konvertieren")
+            Text("Export-Ordner", Modifier.padding(start = 20.dp, top = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state.exportDir.path, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                TextButton({
+                    state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
+                    state.stack.add(Screen.FolderPicker)
+                }) { Text("Ordner ändern") }
+                TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
+            }
 
             Section("Updates")
             Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }

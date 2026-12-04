@@ -122,7 +122,7 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
             if (entries == null) AppCircularProgress(Modifier.align(Alignment.Center))
             else if (items.isEmpty()) Text("Leer oder nicht lesbar", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else LazyColumn(Modifier.fillMaxSize()) {
+            else ThumbLazyColumn(Modifier.fillMaxSize()) {
                 items(items, key = { it.path }) { item ->
                     Row(
                         Modifier.fillMaxWidth().clickable(enabled = !busy) {

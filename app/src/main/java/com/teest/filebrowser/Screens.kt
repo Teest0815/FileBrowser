@@ -123,7 +123,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         MainTopBar("Files", onMenu) {
             IconButton({ state.stack.add(Screen.Search(state.volumes[0].root)) }) { Icon(Icons.Filled.Search, "Suchen") }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp)) {
+        ThumbLazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp)) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
                 Appear("vol:${v.root.path}", 0, Modifier) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }
@@ -272,7 +272,7 @@ fun CategoryScreen(state: AppState, recents: RecentStore, cat: Category) {
                 list == null -> AppCircularProgress(Modifier.align(Alignment.Center))
                 list.isEmpty() -> Text("Keine Dateien gefunden", Modifier.align(Alignment.Center),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> LazyColumn(Modifier.fillMaxSize(), state = state.listState("cat:" + cat.name)) {
+                else -> ThumbLazyColumn(Modifier.fillMaxSize(), state = state.listState("cat:" + cat.name)) {
                     items(list, key = { it.path }) { f ->
                         FileRow(f, state, modifier = Modifier,
                             onClick = { openFile(ctx, state, recents, f, list) },
@@ -307,7 +307,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state.listState("search:" + root.path)) {
+        ThumbLazyColumn(Modifier.padding(pad).fillMaxSize(), state = state.listState("search:" + root.path)) {
             items(results, key = { it.path }) { f ->
                 FileRow(f, state, modifier = Modifier, onClick = {
                     if (f.isDirectory) {

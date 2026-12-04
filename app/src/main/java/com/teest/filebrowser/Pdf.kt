@@ -231,6 +231,7 @@ fun PdfViewer(state: AppState, file: File) {
         hitIdx = ((i % hits.size) + hits.size) % hits.size
         vscope.launch { pager.animateScrollToPage(hits[hitIdx].page) }
     }
+    fun closeSearch() { searchOpen = false; hits = emptyList(); searched = false; query = "" }
     fun runSearch() {
         if (holder == null || query.isBlank()) return
         vscope.launch {
@@ -245,7 +246,7 @@ fun PdfViewer(state: AppState, file: File) {
         containerColor = bg,
         topBar = {
             BackTopBar(file.name, { state.pop() }, containerColor = bg, contentColor = fg) {
-                IconButton({ searchOpen = !searchOpen; if (!searchOpen) { hits = emptyList(); searched = false } }) {
+                IconButton({ if (searchOpen) closeSearch() else searchOpen = true }) {
                     Icon(androidx.compose.material.icons.Icons.Filled.Search, "Suchen")
                 }
                 ViewerMenu(state, file) { close ->
@@ -264,44 +265,19 @@ fun PdfViewer(state: AppState, file: File) {
             }
         } else {
             Box(Modifier.padding(pad).fillMaxSize()) {
+                PagerScrollThumb(pager) {
                 VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
-                    val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
-                    PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
-                        hits = pageHits, activeHit = hitIdx) { docBg = it }
+                      val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
+                      PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
+                          hits = pageHits, activeHit = hitIdx) { docBg = it }
+                  }
                 }
-                if (searchOpen) {
-                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                    Surface(
-                        Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
-                        shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, shadowElevation = 4.dp,
-                    ) {
-                        androidx.compose.foundation.layout.Row(
-                            Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.TextField(
-                                query, { query = it; searched = false },
-                                Modifier.weight(1f).focusRequester(focus),
-                                placeholder = { Text("Im PDF suchen") }, singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runSearch() }),
-                                colors = androidx.compose.material3.TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                            )
-                            when {
-                                searching -> AppCircularProgress(Modifier.padding(8.dp).size(22.dp))
-                                hits.isNotEmpty() -> {
-                                    Text("${hitIdx + 1}/${hits.size}", style = MaterialTheme.typography.labelLarge)
-                                    IconButton({ goHit(hitIdx - 1) }) { Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp, "Vorheriger") }
-                                    IconButton({ goHit(hitIdx + 1) }) { Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, "Nächster") }
-                                }
-                                searched -> Text("Keine Treffer", style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp))
-                                else -> IconButton({ runSearch() }) { Icon(androidx.compose.material.icons.Icons.Filled.Search, "Suchen") }
-                            }
-                        }
-                    }
-                }
+                SearchPill(
+                    searchOpen, query, { query = it; searched = false }, { runSearch() },
+                    status = when { hits.isNotEmpty() -> "${hitIdx + 1}/${hits.size}"; searched -> "Keine Treffer"; else -> null },
+                    statusError = hits.isEmpty() && searched, busy = searching, canNavigate = hits.isNotEmpty(),
+                    onPrev = { goHit(hitIdx - 1) }, onNext = { goHit(hitIdx + 1) }, onClose = { closeSearch() },
+                )
                 if (pageCount > 1) {
                     Surface(
                         Modifier.align(Alignment.BottomCenter).padding(16.dp),
