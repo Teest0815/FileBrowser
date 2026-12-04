@@ -1,0 +1,25 @@
+name: Cleanup old releases (one-time)
+
+on:
+  push:
+    paths: ['.github/cleanup-trigger']
+
+permissions:
+  contents: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete releases and tags up to v1.34
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName'); do
+            n=${tag##*.}
+            if [ "$n" -le 34 ]; then gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
+          done
+          for ref in $(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags" --jq '.[].ref'); do
+            n=${ref##*.}
+            if [ "$n" -le 34 ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/$ref" || true; fi
+          done
