@@ -113,7 +113,11 @@ fun FolderPickerScreen(state: AppState) {
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ newFolder = true }) { Text("Neuer Ordner") }
-                    Button({ state.exportDir = dir; state.pop() }, Modifier.weight(1f)) { Text("Hier speichern") }
+                    Button({
+                        val cb = state.folderPickCallback
+                        if (cb != null) { cb(dir); state.folderPickCallback = null } else state.exportDir = dir
+                        state.pop()
+                    }, Modifier.weight(1f)) { Text("Hier speichern") }
                 }
             }
         },

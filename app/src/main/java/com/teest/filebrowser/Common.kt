@@ -288,6 +288,12 @@ fun FileIcon(f: File, size: Int = 44) {
         } else {
             Icon(f.iconFor(), null, tint = typeColor(f.colorFor()), modifier = Modifier.size((size * 0.55).dp))
         }
+        // album art on top of the music note when the file has a cover (and the setting is on)
+        if (f.isFile && f.ext in COVER_EXT && LocalSettings.current?.showCovers != false) {
+            val ctx = LocalContext.current
+            val req = remember(f) { coil.request.ImageRequest.Builder(ctx).data(AudioCover(f)).build() }
+            AsyncImage(req, null, Modifier.size(size.dp), contentScale = ContentScale.Crop)
+        }
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -84,6 +85,8 @@ sealed interface Screen {
     data class WebFileView(val file: File) : Screen
     data class StlView(val file: File) : Screen
     data object Settings : Screen
+    data object Gallery : Screen
+    data object GallerySettings : Screen
     data class Share(val files: List<File>, val receiveDir: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
@@ -101,6 +104,8 @@ class PaneState(start: File) {
 
 class AppState(ctx: Context, val settings: SettingsStore) {
     val updater = Updater(ctx.applicationContext)
+    val gallery = GalleryPrefs(ctx.applicationContext)
+    var folderPickCallback: ((File) -> Unit)? = null
     var volumes by mutableStateOf(detectVolumes(ctx))
     val homeList = androidx.compose.foundation.lazy.LazyListState()
     var homeVolCount = -1
@@ -184,7 +189,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -203,7 +208,9 @@ open class MainActivity : ComponentActivity() {
             }
             FileBrowserTheme(dark, settings.style, settings.accent) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Root(settings, incoming) { incoming = null }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides settings) {
+                        Root(settings, incoming) { incoming = null }
+                    }
                 }
             }
         }
@@ -211,7 +218,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY) incoming = intent
     }
 }
 
@@ -301,7 +308,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (shortcutPath != null) {
+        if (i.action == ACTION_OPEN_GALLERY) {
+            state.stack.clear(); state.selected.clear(); state.tab = 0
+            state.stack.add(Screen.Gallery)
+            state.shortcutOpen = false; state.fromExternal = true
+        } else if (shortcutPath != null) {
             val f = File(shortcutPath)
             if (f.exists()) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
@@ -340,7 +351,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                 val root = state.volumeOf(state.pickDir).root
                 if (state.pickDir.path != root.path && state.pickDir.parentFile != null)
                     state.pickDir = state.pickDir.parentFile!!
-                else state.pop()
+                else { if (top is Screen.FolderPicker) state.folderPickCallback = null; state.pop() }
             }
             state.stack.isNotEmpty() -> state.pop()
             state.tab == 1 && state.dir.path != state.volumeOf(state.dir).root.path &&
@@ -390,6 +401,10 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
+                NavigationDrawerItem({ Text("3D-Galerie") }, top == Screen.Gallery, {
+                    state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
+                    scope.launch { drawerState.close() }
+                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
                 NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
                     state.selected.clear(); state.stack.clear()
                     state.stack.add(Screen.Share(emptyList(), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))
@@ -443,6 +458,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.MailView -> MailViewer(state, recents, s.file)
                     is Screen.WebFileView -> WebFileViewer(state, s.file)
                     Screen.Settings -> SettingsScreen(state, recents)
+                    Screen.Gallery -> GalleryScreen(state)
+                    Screen.GallerySettings -> GallerySettingsScreen(state)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)

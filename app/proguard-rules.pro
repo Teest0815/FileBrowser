@@ -19,3 +19,8 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.apache.pdfbox.**
 -dontwarn javax.xml.**
+
+# smaller dex
+-allowaccessmodification
+-repackageclasses ''
+-optimizationpasses 5

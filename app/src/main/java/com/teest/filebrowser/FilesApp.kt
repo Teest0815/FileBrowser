@@ -13,6 +13,8 @@ class FilesApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
             add(SvgDecoder.Factory())
+            add(AudioCoverKeyer())
+            add(AudioCoverFetcher.Factory())
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }
         .crossfade(false)

@@ -131,7 +131,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                     Card(
                         Modifier.fillMaxWidth().clickable {
                             state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
-                            state.stack.add(Screen.FolderPicker)
+                            state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
                         },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -146,7 +146,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                             }
                             TextButton({
                                 state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
-                                state.stack.add(Screen.FolderPicker)
+                                state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
                             }) { Text("Ändern") }
                         }
                     }

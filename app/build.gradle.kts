@@ -16,6 +16,8 @@ android {
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = run
         versionName = "1.$run"
+        // only German and English strings of the libraries are kept
+        resourceConfigurations += listOf("de", "en")
     }
 
     // One fixed key for every official build -> new versions install over old ones without uninstalling.
@@ -50,6 +52,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1,LICENSE*,NOTICE*,DEPENDENCIES}", "/META-INF/*.version", "/META-INF/*.kotlin_module",
+                "/META-INF/versions/**", "/kotlin/**", "/DebugProbesKt.bin", "/kotlin-tooling-metadata.json",
+                "/org/bouncycastle/**", "/**/*.kotlin_builtins",
+            )
+        }
+    }
     buildFeatures { compose = true }
 }
 
@@ -70,6 +81,7 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // the bundled BouncyCastle (post-quantum tables, several MB) is only needed for public-key PDF encryption
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") { exclude(group = "org.bouncycastle") }
     implementation("com.github.junrar:junrar:7.5.5")
 }

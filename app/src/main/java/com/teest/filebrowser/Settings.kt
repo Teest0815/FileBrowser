@@ -53,6 +53,14 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
+    var showCovers by mutableStateOf(prefs.getBoolean("covers", true))
+        private set
+
+    fun chooseCovers(v: Boolean) {
+        showCovers = v
+        prefs.edit().putBoolean("covers", v).apply()
+    }
+
     var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
         private set
 
@@ -213,6 +221,13 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 Text("Versteckte Dateien anzeigen")
                 Switch(state.showHidden, { state.showHidden = it })
             }
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseCovers(!settings.showCovers) }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Coverbilder bei Musik anzeigen")
+                Switch(settings.showCovers, { settings.chooseCovers(it) })
+            }
             Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
@@ -231,7 +246,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             Row(Modifier.padding(horizontal = 8.dp)) {
                 TextButton({
                     state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
-                    state.stack.add(Screen.FolderPicker)
+                    state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
                 }) { Text("Ordner ändern") }
                 TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
             }
