@@ -19,24 +19,38 @@ android {
     }
 
     // One fixed key for every build -> new versions install over old ones without uninstalling.
+    // CI passes the key through secrets (KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD);
+    // locally an optional app/keystore/filebrowser.jks is used; without any key the debug key signs the build.
+    val envKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { file(it).exists() }
+    val localKeystore = file("keystore/filebrowser.jks").takeIf { it.exists() }
     signingConfigs {
-        create("fixed") {
-            storeFile = file("keystore/filebrowser.jks")
-            storePassword = "filebrowser"
-            keyAlias = "filebrowser"
-            keyPassword = "filebrowser"
+        if (envKeystore != null) {
+            create("fixed") {
+                storeFile = file(envKeystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        } else if (localKeystore != null) {
+            create("fixed") {
+                storeFile = localKeystore
+                storePassword = "filebrowser"
+                keyAlias = "filebrowser"
+                keyPassword = "filebrowser"
+            }
         }
     }
+    val appSigning = signingConfigs.findByName("fixed") ?: signingConfigs.getByName("debug")
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("fixed")
+            signingConfig = appSigning
         }
         debug {
-            signingConfig = signingConfigs.getByName("fixed")
+            signingConfig = appSigning
         }
     }
     compileOptions {

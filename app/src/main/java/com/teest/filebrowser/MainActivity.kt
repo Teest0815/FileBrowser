@@ -100,6 +100,7 @@ class PaneState(start: File) {
 }
 
 class AppState(ctx: Context, val settings: SettingsStore) {
+    val updater = Updater(ctx.applicationContext)
     var volumes by mutableStateOf(detectVolumes(ctx))
     val homeList = androidx.compose.foundation.lazy.LazyListState()
     var homeVolCount = -1
@@ -291,6 +292,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val top = state.stack.lastOrNull()
+    LaunchedEffect(Unit) { if (settings.autoUpdate) state.updater.check(silent = true) }
+    UpdateDialog(state.updater)
 
     LaunchedEffect(incoming) {
         val i = incoming ?: return@LaunchedEffect

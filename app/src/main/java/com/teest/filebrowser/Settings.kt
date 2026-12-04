@@ -53,6 +53,14 @@ class SettingsStore(ctx: Context) {
     )
         private set
 
+    var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
+        private set
+
+    fun chooseAutoUpdate(v: Boolean) {
+        autoUpdate = v
+        prefs.edit().putBoolean("autoUpdate", v).apply()
+    }
+
     fun choosePdfFit(f: PdfFit) {
         pdfFit = f
         prefs.edit().putString("pdfFit", f.name).apply()
@@ -200,6 +208,22 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
+
+            Section("Updates")
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Beim Start nach Updates suchen")
+                Switch(settings.autoUpdate, { settings.chooseAutoUpdate(it) })
+            }
+            TextButton({ state.updater.check(silent = false) }, Modifier.padding(horizontal = 8.dp), enabled = !state.updater.checking) {
+                Text(if (state.updater.checking) "Suche …" else "Jetzt nach Updates suchen")
+            }
+            state.updater.message?.let {
+                Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
 
             Section("Daten")
             TextButton({ recents.clear(); state.refresh(); toast(ctx, "Verlauf gelöscht") },
