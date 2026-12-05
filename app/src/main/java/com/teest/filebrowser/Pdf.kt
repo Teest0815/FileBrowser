@@ -113,9 +113,42 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
         val d = box()
         if (d == null) null else {
             val r = boxRend ?: com.tom_roush.pdfbox.rendering.PDFRenderer(d).also { boxRend = it }
-            r.renderImage(i, scale)
+            val bmp = r.renderImage(i, scale)
+            // free-text notes without an appearance stream are skipped by PDFBox – draw their text ourselves
+            runCatching { drawFreeText(d.getPage(i), bmp) }
+            bmp
         }
     } catch (_: Throwable) { null }
+
+    private fun drawFreeText(page: com.tom_roush.pdfbox.pdmodel.PDPage, bmp: Bitmap) {
+        if (page.rotation % 360 != 0) return
+        val cb = page.cropBox
+        if (cb.width <= 0f) return
+        val sc = bmp.width / cb.width
+        val canvas = android.graphics.Canvas(bmp)
+        for (a in page.annotations) {
+            if (a.subtype != "FreeText") continue
+            val text = a.contents?.takeIf { it.isNotBlank() } ?: continue
+            if (a.normalAppearanceStream != null) continue
+            val rect = a.rectangle ?: continue
+            val da = a.cosObject.getString(com.tom_roush.pdfbox.cos.COSName.getPDFName("DA")) ?: ""
+            val size = Regex("([0-9.]+)\\s+Tf").find(da)?.groupValues?.get(1)?.toFloatOrNull()?.takeIf { it > 0f } ?: 12f
+            val rgb = Regex("([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s+rg").find(da)?.groupValues?.drop(1)?.mapNotNull { it.toFloatOrNull() }
+            val g = Regex("([0-9.]+)\\s+g\\b").find(da)?.groupValues?.get(1)?.toFloatOrNull()
+            val col = when {
+                rgb != null && rgb.size == 3 -> AColor.rgb((rgb[0] * 255).toInt(), (rgb[1] * 255).toInt(), (rgb[2] * 255).toInt())
+                g != null -> AColor.rgb((g * 255).toInt(), (g * 255).toInt(), (g * 255).toInt())
+                else -> AColor.BLACK
+            }
+            val tp = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = col; textSize = size * sc }
+            val w = ((rect.width) * sc).toInt().coerceAtLeast(10)
+            val lay = android.text.StaticLayout.Builder.obtain(text, 0, text.length, tp, w).build()
+            canvas.save()
+            canvas.translate((rect.lowerLeftX - cb.lowerLeftX) * sc, (cb.upperRightY - rect.upperRightY) * sc)
+            lay.draw(canvas)
+            canvas.restore()
+        }
+    }
 
     /** Text of one page with a normalized rectangle for every character. */
     fun pageText(i: Int): PageText? = textCache[i] ?: try {

@@ -128,6 +128,31 @@ class ShareServer(
                 respond(out, 200, "text/html; charset=utf-8", page().toByteArray())
             method == "GET" && sub == "/list" ->
                 respond(out, 200, "text/html; charset=utf-8", listHtml().toByteArray())
+            method == "GET" && sub == "/all" -> {
+                val list = entries.filter { it.exists() }
+                if (list.isEmpty()) { respond(out, 404, "text/plain", "Not found".toByteArray()); return }
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename*=UTF-8''Dateien.zip\r\nConnection: close\r\n\r\n".toByteArray())
+                val used = HashSet<String>()
+                ZipOutputStream(out).use { z ->
+                    fun uniq(n: String): String { var x = n; var i = 1; while (!used.add(x)) { x = "($i) $n"; i++ }; return x }
+                    for (f in list) {
+                        if (f.isDirectory) {
+                            val root = uniq(f.name)
+                            f.walkTopDown().filter { it.isFile }.forEach { x ->
+                                z.putNextEntry(ZipEntry(root + "/" + x.relativeTo(f).path.replace('\\', '/')))
+                                x.inputStream().use { it.copyTo(z, 65536) }
+                                z.closeEntry()
+                            }
+                        } else {
+                            z.putNextEntry(ZipEntry(uniq(f.name)))
+                            f.inputStream().use { it.copyTo(z, 65536) }
+                            z.closeEntry()
+                        }
+                    }
+                }
+                out.flush()
+                onEvent("Gesendet: alles als ZIP")
+            }
             method == "GET" && sub.startsWith("/f/") -> {
                 val f = entries.getOrNull(sub.removePrefix("/f/").toIntOrNull() ?: -1)
                 if (f == null || !f.exists()) { respond(out, 404, "text/plain", "Not found".toByteArray()); return }
@@ -193,6 +218,7 @@ class ShareServer(
     private fun listHtml(): String {
         val sb = StringBuilder()
         if (entries.isEmpty()) sb.append("<div class='empty'>Noch nichts freigegeben.<br>Der Besitzer kann jederzeit Dateien hinzuf&uuml;gen &ndash; diese Liste aktualisiert sich automatisch.</div>")
+        if (entries.size > 1) sb.append("<a class='all' href='/$token/all'><span>&#128230;</span><b>Alles als ZIP laden</b><small>").append(entries.size).append(" Eintr&auml;ge</small></a>")
         entries.forEachIndexed { i, f ->
             val size = if (f.isFile) android.text.format.Formatter.formatShortFileSize(null, f.length()) else "Ordner &middot; wird als ZIP geladen"
             sb.append("<a class='card file' href='/$token/f/$i'><span class='ic'>").append(iconFor(f)).append("</span>")
@@ -211,32 +237,38 @@ class ShareServer(
         private const val PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Dateien tauschen</title>
 <style>
-:root{--bg:#f4f6fb;--card:#fff;--tx:#14181f;--mut:#667085;--ac:#2f6df6;--ac2:#7a4dff;--ln:#e4e7ee}
-@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--tx:#eef1f6;--mut:#9aa3b2;--ln:#262c36}}
+:root{--bg:#eef1f8;--card:#fff;--in:#f4f6fb;--tx:#14181f;--mut:#667085;--ac:#2f6df6;--ac2:#7a4dff;--ln:#e4e7ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0e13;--card:#151a21;--in:#1c222b;--tx:#eef1f6;--mut:#9aa3b2;--ln:#262c36}}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
-header{padding:36px 20px 56px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff}
-header h1{margin:0 auto;max-width:640px;font-size:26px}header p{margin:6px auto 0;max-width:640px;opacity:.85}
-main{max-width:640px;margin:-34px auto 40px;padding:0 16px}
-h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 6px 10px}
-.card{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:18px;padding:14px 16px;margin-bottom:10px;box-shadow:0 2px 10px #0000000d;color:inherit;text-decoration:none;border:1px solid var(--ln)}
-a.file:active{transform:scale(.99)}
-.ic{font-size:28px;width:46px;height:46px;border-radius:14px;background:var(--bg);display:flex;align-items:center;justify-content:center;flex:none}
+header{padding:40px 20px 84px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border-radius:0 0 32px 32px}
+.hd{max-width:640px;margin:0 auto}
+header h1{margin:0;font-size:28px;letter-spacing:-.01em}
+.chip{display:inline-flex;align-items:center;gap:8px;margin-top:12px;background:#ffffff26;padding:7px 14px;border-radius:99px;font-size:14px}
+.chip i{width:9px;height:9px;border-radius:50%;background:#5dffa0;box-shadow:0 0 0 4px #5dffa033}
+main{max-width:640px;margin:-52px auto 40px;padding:0 14px}
+.panel{background:var(--card);border-radius:26px;padding:18px 14px 8px;margin-bottom:18px;box-shadow:0 8px 28px #0000001a;border:1px solid var(--ln)}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 8px 12px}
+.card{display:flex;align-items:center;gap:14px;background:var(--in);border-radius:18px;padding:12px 14px;margin-bottom:10px;color:inherit;text-decoration:none}
+a.file:active,a.all:active{transform:scale(.985)}
+.ic{font-size:26px;width:46px;height:46px;border-radius:14px;background:var(--card);display:flex;align-items:center;justify-content:center;flex:none}
 .nm{flex:1;min-width:0;display:flex;flex-direction:column}.nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nm small{color:var(--mut);margin-top:2px}
 .dl{width:38px;height:38px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
-.empty{text-align:center;color:var(--mut);padding:26px 14px;background:var(--card);border-radius:18px;border:1px dashed var(--ln);line-height:1.5}
-#drop{border:2px dashed var(--ac);border-radius:22px;padding:34px 16px;text-align:center;background:var(--card);cursor:pointer;transition:.15s}
-#drop.on{background:color-mix(in srgb,var(--ac) 12%,var(--card))}
+a.all{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border-radius:18px;padding:15px 18px;margin-bottom:12px;text-decoration:none;box-shadow:0 6px 18px #2f6df655}
+a.all span{font-size:24px}a.all b{flex:1;font-size:16px}a.all small{opacity:.85}
+.empty{text-align:center;color:var(--mut);padding:22px 14px;background:var(--in);border-radius:18px;margin-bottom:10px;line-height:1.5}
+#drop{border:2px dashed var(--ac);border-radius:20px;padding:30px 16px;text-align:center;background:var(--in);cursor:pointer;transition:.15s;margin-bottom:10px}
+#drop.on{background:color-mix(in srgb,var(--ac) 14%,var(--card))}
 #drop big{display:block;font-size:34px}#drop span{color:var(--mut)}
-.up{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px 14px;margin-top:10px;font-size:14px}
+.up{background:var(--in);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:14px}
 .bar{height:6px;border-radius:3px;background:var(--ln);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .15s}
 .ok .bar i{background:#22a559}.err .bar i{background:#d93025}
 </style></head><body>
-<header><h1>Dateien tauschen</h1><p>Verbunden mit %D%</p></header>
+<header><div class="hd"><h1>Dateien tauschen</h1><div class="chip"><i></i>Verbunden mit %D%</div></div></header>
 <main>
-<h2>Zum Herunterladen</h2><div id="l">%L%</div>
-<h2>An %D% senden</h2>
+<section class="panel"><h2>Zum Herunterladen</h2><div id="l">%L%</div></section>
+<section class="panel"><h2>An %D% senden</h2>
 <div id="drop"><big>&#11014;&#65039;</big><b>Dateien hierher ziehen oder tippen</b><br><span>Sie landen direkt auf dem Ger&auml;t</span></div>
-<input type="file" id="f" multiple hidden><div id="ups"></div>
+<input type="file" id="f" multiple hidden><div id="ups"></div></section>
 </main>
 <script>
 var drop=document.getElementById('drop'),inp=document.getElementById('f'),ups=document.getElementById('ups');
