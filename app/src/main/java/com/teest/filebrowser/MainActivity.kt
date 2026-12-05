@@ -329,7 +329,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         if (i.action == ACTION_OPEN_MUSIC && settings.musicEnabled) {
             state.stack.clear(); state.selected.clear(); state.tab = 0
             state.stack.add(Screen.Music)
-            if (MusicPlayer.get(ctx).mediaItemCount > 0) state.stack.add(Screen.NowPlaying)
+            if (MusicPlayer.hasQueue(ctx)) state.stack.add(Screen.NowPlaying)
             state.shortcutOpen = false; state.fromExternal = true
         } else if (i.action == ACTION_OPEN_GALLERY) {
             state.stack.clear(); state.selected.clear(); state.tab = 0

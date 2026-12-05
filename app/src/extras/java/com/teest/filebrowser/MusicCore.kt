@@ -193,6 +193,8 @@ object MusicPlayer {
             setupEq(app, p.audioSessionId)
         }
 
+    fun hasQueue(ctx: Context): Boolean = get(ctx).mediaItemCount > 0
+
     fun stopAll() { exo?.let { it.stop(); it.clearMediaItems() } }
 
     fun item(s: Song): MediaItem = MediaItem.Builder()
