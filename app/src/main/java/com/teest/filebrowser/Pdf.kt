@@ -172,6 +172,14 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
         return out
     }
 
+    suspend fun formInfo(): Boolean = mutex.withLock { hasForm(box()) }
+
+    suspend fun widgets(i: Int, values: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>): List<FormWidget> =
+        mutex.withLock { box()?.let { readFormWidgets(it, i, values) } ?: emptyList() }
+
+    suspend fun saveForm(values: Map<String, String>, out: File): Boolean =
+        mutex.withLock { box()?.let { saveFormCopy(it, values, out) } ?: false }
+
     fun close() {
         runCatching { renderer.close() }; runCatching { pfd.close() }; runCatching { boxDoc?.close() }
     }
@@ -220,6 +228,9 @@ fun PdfViewer(state: AppState, file: File) {
     var fit by remember { mutableStateOf(state.settings.pdfFit) }
     val pager = rememberPagerState { pageCount }
     val vscope = rememberCoroutineScope()
+    val formValues = remember(file) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    var formDirty by remember(file) { mutableStateOf(false) }
+    val hasFormFields by produceState(false, holder) { value = holder != null && withContext(Dispatchers.IO) { runCatching { holder.formInfo() }.getOrDefault(false) } }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<PdfHit>>(emptyList()) }
@@ -252,6 +263,18 @@ fun PdfViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; close() })
+                    if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, {
+                        close()
+                        vscope.launch {
+                            val out = withContext(Dispatchers.IO) {
+                                val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
+                                val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
+                                if (holder?.saveForm(formValues.toMap(), t) == true) t else null
+                            }
+                            if (out != null) { formDirty = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
+                            else toast(ctx, "Speichern nicht möglich")
+                        }
+                    })
                 }
             }
         },
@@ -269,7 +292,7 @@ fun PdfViewer(state: AppState, file: File) {
                 VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
-                          hits = pageHits, activeHit = hitIdx) { docBg = it }
+                          hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true }) { docBg = it }
                   }
                 }
                 SearchPill(
@@ -296,7 +319,9 @@ fun PdfViewer(state: AppState, file: File) {
 
 @Composable
 private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurrent: Boolean,
-                        hits: List<IndexedValue<PdfHit>>, activeHit: Int, onBg: (Color) -> Unit) {
+                        hits: List<IndexedValue<PdfHit>>, activeHit: Int,
+                        form: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>?, onFormEdit: () -> Unit,
+                        onBg: (Color) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
@@ -309,16 +334,20 @@ private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurren
         }
         val sz = size
         if (sz == null) AppCircularProgress(Modifier.align(Alignment.Center))
-        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, hits, activeHit, onBg)
+        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, hits, activeHit, form, onFormEdit, onBg)
     }
 }
 
 @Composable
 private fun PdfPageContent(
     holder: PdfHolder, index: Int, pw: Float, ph: Float, w: Float, h: Float,
-    fitMode: PdfFit, isCurrent: Boolean, hits: List<IndexedValue<PdfHit>>, activeHit: Int, onBg: (Color) -> Unit,
+    fitMode: PdfFit, isCurrent: Boolean, hits: List<IndexedValue<PdfHit>>, activeHit: Int,
+    form: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>?, onFormEdit: () -> Unit, onBg: (Color) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val widgets by produceState<List<FormWidget>>(emptyList(), index, form != null) {
+        value = if (form == null) emptyList() else withContext(Dispatchers.IO) { holder.widgets(index, form) }
+    }
     // px per PDF point at zoom 1: "Höhe" fills the screen height, "Ganze Seite" shows the whole page
     val fit = when (fitMode) { PdfFit.Height -> h / ph; PdfFit.Page -> min(w / pw, h / ph) }
 
@@ -435,8 +464,10 @@ private fun PdfPageContent(
                             val pan = event.calculatePan()
                             if (scale > 1.01f) {
                                 // zoomed in: one finger moves the page
-                                applyTransform(1f, pan, Offset.Unspecified)
-                                event.changes.forEach { it.consume() }
+                                if (pan != Offset.Zero) {
+                                    applyTransform(1f, pan, Offset.Unspecified)
+                                    event.changes.forEach { it.consume() }
+                                }
                             } else if (!decided) {
                                 accX += pan.x; accY += pan.y
                                 if (hypot(accX, accY) > slop) {
@@ -483,5 +514,6 @@ private fun PdfPageContent(
                 }
             }
         }
+        if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
     }
 }
