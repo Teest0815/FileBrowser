@@ -22,6 +22,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -447,6 +452,10 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
             return@ModalNavigationDrawer
         }
+        val mui = if (MusicPlayer.started) rememberPlayerUi() else null
+        val showMini = mui != null && mui.count > 0 && top != Screen.NowPlaying && top !is Screen.MediaView
+        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).then(if (showMini) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
         AnimatedContent(
             targetState = dest,
             transitionSpec = {
@@ -494,6 +503,12 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                 }
             }
             }
+        }
+        }
+        if (showMini && mui != null) {
+            MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) }
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
         }
     }
 }

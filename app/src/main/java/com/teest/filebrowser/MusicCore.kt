@@ -165,6 +165,8 @@ object MusicStore {
 /** The one player of the app: the notification / lock screen controls and the in-app screens share it. */
 object MusicPlayer {
     private var exo: ExoPlayer? = null
+    var started by mutableStateOf(false)
+        private set
     private var eq: Equalizer? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private var sleepJob: Job? = null
@@ -187,6 +189,7 @@ object MusicPlayer {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) { setupEq(app, audioSessionId) }
             })
             exo = p
+            started = true
             setupEq(app, p.audioSessionId)
         }
 

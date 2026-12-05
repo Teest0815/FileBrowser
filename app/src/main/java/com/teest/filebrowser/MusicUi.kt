@@ -841,7 +841,7 @@ private fun SongCards(title: String, list: List<Song>) {
 }
 
 @Composable
-private fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
+fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
     val tint = rememberTint(ui.mediaId)
     val pos by rememberPosition(ui)
     val frac = if (pos.second > 0) (pos.first.toFloat() / pos.second).coerceIn(0f, 1f) else 0f
@@ -867,6 +867,17 @@ private fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
 }
 
 @Composable
+private fun PlCard(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, sub: String, onClick: () -> Unit) {
+    Column(Modifier.width(120.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.size(120.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Text(name, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 fun MusicScreen(state: AppState) {
     val ctx = LocalContext.current
     val ui = rememberPlayerUi()
@@ -882,6 +893,7 @@ fun MusicScreen(state: AppState) {
     var pick by remember { mutableStateOf<List<String>?>(null) }
     var newList by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
 
     BackHandler(detail != null || searching) {
         if (searching) { searching = false; query = "" } else detail = null
@@ -915,15 +927,22 @@ fun MusicScreen(state: AppState) {
                 actions = {
                     if (!searching) IconButton({ searching = true }) { Icon(Icons.Filled.Search, "Suchen") }
                     if (detail?.playlist != null && !searching) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Playlist löschen") }
-                    if (detail == null && !searching) IconButton({ scope.launch { MusicLib.ensureLoaded(ctx, force = true); toast(ctx, "Bibliothek aktualisiert") } }) {
-                        Icon(Icons.Filled.Refresh, "Neu laden")
+                    if (detail == null && !searching) Box {
+                        IconButton({ moreMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
+                        DropdownMenu(moreMenu, { moreMenu = false }) {
+                            DropdownMenuItem({ Text("Ordner") }, { moreMenu = false; tab = 5 }, leadingIcon = { Icon(Icons.Filled.Folder, null) })
+                            DropdownMenuItem({ Text("Neue Playlist") }, { moreMenu = false; newList = true }, leadingIcon = { Icon(Icons.Filled.Add, null) })
+                            DropdownMenuItem({ Text("Bibliothek neu laden") }, {
+                                moreMenu = false
+                                scope.launch { MusicLib.ensureLoaded(ctx, force = true); toast(ctx, "Bibliothek aktualisiert") }
+                            }, leadingIcon = { Icon(Icons.Filled.Refresh, null) })
+                        }
                     }
                 },
             )
         },
         bottomBar = {
             Column {
-                if (ui.count > 0) MiniPlayer(ui) { state.stack.add(Screen.NowPlaying) }
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         },
@@ -957,8 +976,8 @@ fun MusicScreen(state: AppState) {
                     Button({ scope.launch { MusicLib.ensureLoaded(ctx, force = true) } }, Modifier.padding(top = 16.dp)) { Text("Neu laden") }
                 }
                 else -> Column(Modifier.fillMaxSize()) {
-                    ScrollableTabRow(tab, edgePadding = 8.dp, containerColor = Color.Transparent, divider = {}) {
-                        listOf("Start", "Titel", "Alben", "Interpreten", "Listen", "Ordner").forEachIndexed { i, n ->
+                    TabRow(tab.coerceIn(0, 3), containerColor = Color.Transparent, divider = {}) {
+                        listOf("Start", "Titel", "Alben", "Interpreten").forEachIndexed { i, n ->
                             Tab(tab == i, { tab = i }, text = { Text(n) })
                         }
                     }
@@ -980,6 +999,29 @@ fun MusicScreen(state: AppState) {
                                         if (favs.isNotEmpty()) FilledTonalButton({ MusicPlayer.play(ctx, favs, Random.nextInt(favs.size), true) }) {
                                             Icon(Icons.Filled.Favorite, null); Spacer(Modifier.width(8.dp)); Text("Favoriten")
                                         }
+                                    }
+                                }
+                                item {
+                                    val lists = MusicStore.playlists(ctx)
+                                    Text("Playlists", Modifier.padding(start = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        item { PlCard(Icons.Filled.Favorite, "Favoriten", "${favs.size} Titel") {
+                                            detail = MusicDetail("Favoriten", "") { MusicStore.favorites(ctx).toList().toSongs().sortedBy { it.title.lowercase() } }
+                                        } }
+                                        item { PlCard(Icons.Filled.History, "Zuletzt gehört", "") {
+                                            detail = MusicDetail("Zuletzt gehört", "") { MusicStore.recents(ctx).toSongs() }
+                                        } }
+                                        item { PlCard(Icons.Filled.TrendingUp, "Meistgespielt", "") {
+                                            detail = MusicDetail("Meistgespielt", "") {
+                                                MusicStore.playCounts(ctx).entries.sortedByDescending { it.value }.map { it.key }.toSongs().take(100)
+                                            }
+                                        } }
+                                        items(lists.keys.toList()) { n ->
+                                            PlCard(Icons.Filled.QueueMusic, n, "${lists[n]?.size ?: 0} Titel") {
+                                                detail = MusicDetail(n, "Playlist", playlist = n) { (MusicStore.playlists(ctx)[n] ?: emptyList()).toSongs() }
+                                            }
+                                        }
+                                        item { PlCard(Icons.Filled.Add, "Neue Playlist", "") { newList = true } }
                                     }
                                 }
                                 item { SongCards("Zuletzt gehört", recents) }
@@ -1019,43 +1061,6 @@ fun MusicScreen(state: AppState) {
                                             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                                             Text("${list.size} Titel · ${list.map { it.album }.distinct().size} Alben", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                    }
-                                }
-                            }
-                        }
-                        4 -> {
-                            val lists = remember(rev) { MusicStore.playlists(ctx) }
-                            @Composable
-                            fun ListRow(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, sub: String, onClick: () -> Unit) {
-                                Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                                        Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                    }
-                                    Column(Modifier.padding(start = 14.dp)) {
-                                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                                item {
-                                    ListRow(Icons.Filled.Favorite, "Favoriten", "${MusicStore.favorites(ctx).size} Titel") {
-                                        detail = MusicDetail("Favoriten", "") { MusicStore.favorites(ctx).toList().toSongs().sortedBy { it.title.lowercase() } }
-                                    }
-                                    ListRow(Icons.Filled.History, "Zuletzt gehört", "") {
-                                        detail = MusicDetail("Zuletzt gehört", "") { MusicStore.recents(ctx).toSongs() }
-                                    }
-                                    ListRow(Icons.Filled.TrendingUp, "Meistgespielt", "") {
-                                        detail = MusicDetail("Meistgespielt", "") {
-                                            MusicStore.playCounts(ctx).entries.sortedByDescending { it.value }.map { it.key }.toSongs().take(100)
-                                        }
-                                    }
-                                    HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
-                                    ListRow(Icons.Filled.Add, "Neue Playlist", "") { newList = true }
-                                }
-                                items(lists.keys.toList()) { n ->
-                                    ListRow(Icons.Filled.QueueMusic, n, "${lists[n]?.size ?: 0} Titel") {
-                                        detail = MusicDetail(n, "Playlist", playlist = n) { (MusicStore.playlists(ctx)[n] ?: emptyList()).toSongs() }
                                     }
                                 }
                             }
