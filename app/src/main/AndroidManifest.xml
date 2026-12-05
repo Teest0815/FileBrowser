@@ -17,6 +17,7 @@
 
     <application
         android:name=".FilesApp"
+        tools:replace="android:allowBackup"
         android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:fullBackupContent="false"
