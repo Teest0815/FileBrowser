@@ -224,9 +224,17 @@ open class MainActivity : ComponentActivity() {
 
 /** Resolves a file handed over via "Open with": file:// directly, content:// copied into the cache. */
 fun resolveIncoming(ctx: Context, uri: Uri, mime: String?): File? = runCatching {
-    if (uri.scheme == "file") return File(uri.path!!).takeIf { it.exists() }
+    if (uri.scheme == "file") {
+        // other apps must not be able to make us open this app's private data
+        val f = File(uri.path!!)
+        val data = File(ctx.applicationInfo.dataDir).canonicalPath
+        val cache = ctx.cacheDir.canonicalPath
+        val cp = f.canonicalPath
+        if (cp.startsWith(data) && !cp.startsWith(cache)) return null
+        return f.takeIf { it.exists() }
+    }
     val dir = File(ctx.cacheDir, "incoming").also { it.deleteRecursively(); it.mkdirs() }
-    var name = displayName(ctx, uri).replace('/', '_')
+    var name = safeFileName(displayName(ctx, uri))
     if (File(name).extension.isEmpty()) {
         android.webkit.MimeTypeMap.getSingleton()
             .getExtensionFromMimeType(mime ?: ctx.contentResolver.getType(uri))?.let { name += ".$it" }

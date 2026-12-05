@@ -66,7 +66,7 @@ class ShareServer(
 ) {
     private var server: ServerSocket? = null
     var port = 0
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = Executors.newFixedThreadPool(16)
 
     fun start(): Boolean {
         for (p in 8080..8099) {
@@ -96,7 +96,7 @@ class ShareServer(
     }
 
     private fun respond(out: OutputStream, code: Int, type: String, body: ByteArray) {
-        val head = "HTTP/1.1 $code ${if (code == 200) "OK" else "Error"}\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        val head = "HTTP/1.1 $code ${if (code == 200) "OK" else "Error"}\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:\r\nConnection: close\r\n\r\n"
         out.write(head.toByteArray()); out.write(body); out.flush()
     }
 
@@ -105,6 +105,10 @@ class ShareServer(
 
     private fun handle(c: Socket) {
         c.soTimeout = 30000
+        c.use { handleSocket(it) }
+    }
+
+    private fun handleSocket(c: Socket) {
         val inp = c.getInputStream().buffered(65536)
         val out = c.getOutputStream().buffered(65536)
         val req = readLine(inp) ?: return
@@ -176,7 +180,7 @@ class ShareServer(
             }
             method == "POST" && sub == "/up" -> {
                 val raw = query.split("&").firstOrNull { it.startsWith("name=") }?.substringAfter("name=") ?: "datei"
-                val name = java.net.URLDecoder.decode(raw, "UTF-8").substringAfterLast('/').substringAfterLast('\\').ifBlank { "datei" }
+                val name = safeFileName(java.net.URLDecoder.decode(raw, "UTF-8"))
                 receiveDir.mkdirs()
                 var target = File(receiveDir, name)
                 var n = 1
@@ -304,7 +308,10 @@ fun localIpAddress(): String? {
 fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
     val ctx = LocalContext.current
     val view = LocalView.current
-    val token = remember { (1..8).map { "abcdefghjkmnpqrstuvwxyz23456789".random() }.joinToString("") }
+    val token = remember {
+        val rnd = java.security.SecureRandom()
+        (1..20).map { "abcdefghjkmnpqrstuvwxyz23456789"[rnd.nextInt(31)] }.joinToString("")
+    }
     val events = remember { mutableStateListOf<String>() }
     val shared = remember { java.util.concurrent.CopyOnWriteArrayList(files) }
     var tick by remember { mutableStateOf(0) }

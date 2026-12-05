@@ -92,7 +92,10 @@ val LocalSettings = staticCompositionLocalOf<SettingsStore?> { null }
 const val ACTION_OPEN_GALLERY = "com.teest.filebrowser.OPEN_GALLERY"
 
 enum class GalOrder(val label: String) { Name("Name"), Date("Datum (neueste zuerst)"), Random("Zufällig") }
-enum class GalMode(val label: String) { Ring("Ring"), Helix("Spirale"), Coverflow("Coverflow"), Tunnel("Tunnel") }
+enum class GalMode(val label: String) {
+    Ring("Ring"), Helix("Spirale"), Coverflow("Coverflow"), Tunnel("Tunnel"),
+    Fan("Fächer"), Stack("Stapel"), Rolodex("Rolodex"), Cube("Würfel"), Wave("Welle"),
+}
 
 /** All settings of the 3D gallery; every change is written to SharedPreferences right away. */
 class GalleryPrefs(ctx: Context) {
@@ -149,8 +152,11 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(16.dp)
     val n = files.size
-    val half = when (mode) { GalMode.Ring -> 7; GalMode.Helix -> 8; GalMode.Coverflow -> 7; GalMode.Tunnel -> 9 }
-    val lo = if (mode == GalMode.Tunnel) -2 else -half
+    val half = when (mode) {
+        GalMode.Ring -> 7; GalMode.Helix -> 8; GalMode.Coverflow -> 7; GalMode.Tunnel -> 9
+        GalMode.Fan -> 6; GalMode.Stack -> 6; GalMode.Rolodex -> 6; GalMode.Cube -> 2; GalMode.Wave -> 6
+    }
+    val lo = when (mode) { GalMode.Tunnel -> -2; GalMode.Stack -> -2; else -> -half }
     val hi = half
     val wrapMode = n < (hi - lo + 1)
     val base by remember(n) { androidx.compose.runtime.derivedStateOf { kotlin.math.floor(pos()).toInt() } }
@@ -180,6 +186,8 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
         var cw = min(w * 0.5f, h * 0.5f * 0.75f)
         var ch = cw / 0.75f
         if (mode == GalMode.Helix) { ch *= 0.8f; cw *= 0.8f }
+        if (mode == GalMode.Rolodex) { ch *= 0.7f; cw *= 0.7f }
+        if (mode == GalMode.Cube) { cw = min(w * 0.78f, h * 0.72f * 0.75f); ch = cw / 0.75f }
         val fixed = Constraints.fixed(cw.toInt().coerceAtLeast(1), ch.toInt().coerceAtLeast(1))
         val placeables = measurables.map { (it.layoutId as Int) to it.measure(fixed) }
         layout(w, h) {
@@ -217,6 +225,59 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         a = 1f - 0.16f * min(ad, 4f)
                         z = -ad
                         y = -(1f - min(ad, 1f)) * ch * 0.03f
+                    }
+                    GalMode.Fan -> {
+                        val ad = abs(d)
+                        if (ad > 5.5f) continue
+                        val ang = (d * 0.26f).coerceIn(-1.4f, 1.4f)
+                        val rad = ch * 0.95f
+                        x = rad * sin(ang); y = rad * (1f - cos(ang)) - ch * 0.12f
+                        rotZ = ang * 180f / PI.toFloat()
+                        rotY = 0f; s = 1f - 0.02f * min(ad, 4f)
+                        a = 1f - 0.10f * min(ad, 5f)
+                        z = -ad
+                    }
+                    GalMode.Stack -> {
+                        if (d < -1f || d > 5.5f) continue
+                        if (d < 0f) {
+                            // the top card is flicked away to the side
+                            x = d * w * 0.95f; y = d * ch * 0.10f; rotZ = d * -16f; rotY = 0f
+                            s = 1f; a = (1f + d * 1.0f).coerceIn(0f, 1f); z = 10f
+                        } else {
+                            x = 0f; y = -d * ch * 0.055f; rotZ = (if (k % 2 == 0) 1f else -1f) * min(d, 1f) * 3.5f; rotY = 0f
+                            s = 1f - 0.055f * d; a = 1f - 0.12f * d; z = -d
+                        }
+                    }
+                    GalMode.Rolodex -> {
+                        val th = d * 0.44f
+                        if (abs(th) > 1.9f) continue
+                        val depth = (1f - cos(th)) / 2f
+                        y = ch * 1.15f * sin(th)
+                        x = 0f; rotY = 0f
+                        rotX = -th * 180f / PI.toFloat() * 0.85f
+                        s = 1f - 0.30f * depth
+                        a = 1f - 0.7f * depth
+                        z = cos(th)
+                    }
+                    GalMode.Cube -> {
+                        val th = (d * 90f).coerceIn(-100f, 100f)
+                        if (abs(d) > 1.25f) continue
+                        val r = Math.toRadians(th.toDouble())
+                        x = (cw / 2f) * sin(r).toFloat() * 1.0f
+                        y = 0f; rotY = -th
+                        s = 1f - 0.12f * (1f - cos(r).toFloat())
+                        a = 1f; z = -abs(d)
+                    }
+                    GalMode.Wave -> {
+                        val ad = abs(d)
+                        if (ad > 5.5f) continue
+                        x = d * cw * 0.62f
+                        y = sin(d * 0.85f) * ch * 0.30f
+                        rotZ = cos(d * 0.85f) * 9f
+                        rotY = -d.coerceIn(-1.5f, 1.5f) * 16f
+                        s = 1f - 0.07f * min(ad, 4f)
+                        a = 1f - 0.12f * min(ad, 5f)
+                        z = -ad
                     }
                     GalMode.Tunnel -> {
                         // photos fly towards the viewer along a gentle spiral
@@ -292,7 +353,10 @@ fun GalleryScreen(state: AppState) {
                 Button({ state.stack.add(Screen.GallerySettings) }) { Text("Einstellungen öffnen") }
             }
         } else {
-            val stepDivisor = if (g.mode == GalMode.Coverflow) 0.30f else 0.17f
+            val stepDivisor = when (g.mode) {
+                GalMode.Coverflow -> 0.30f; GalMode.Fan -> 0.25f; GalMode.Stack -> 0.55f
+                GalMode.Rolodex -> 0.20f; GalMode.Cube -> 0.60f; GalMode.Wave -> 0.30f; else -> 0.17f
+            }
             var viewW by remember { mutableFloatStateOf(1080f) }
             val front by remember(n) { androidx.compose.runtime.derivedStateOf { ((pos.roundToInt() % n) + n) % n } }
             Gallery3D(
@@ -305,7 +369,7 @@ fun GalleryScreen(state: AppState) {
                     .layout { m, c -> val pl = m.measure(c); viewW = pl.width.toFloat(); layout(pl.width, pl.height) { pl.place(0, 0) } }
                     .pointerInput(g.mode) {
                         val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                        val helix = g.mode == GalMode.Helix
+                        val helix = g.mode == GalMode.Helix || g.mode == GalMode.Rolodex
                         detectDragGestures(
                             onDragStart = { fling?.cancel(); interacting = true; tracker.resetTracking() },
                             onDragCancel = { interacting = false },

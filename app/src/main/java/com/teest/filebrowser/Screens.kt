@@ -126,7 +126,8 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         val pinnedCount = state.pins.count { it.exists() }
         val recentIdx = state.volumes.size + (if (pinnedCount > 0) 1 + pinnedCount else 0) + 4
         ThumbLazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp),
-            active = { (state.homeList.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= recentIdx }) {
+            active = { (state.homeList.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= recentIdx },
+            startIndex = { recentIdx }) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
                 Appear("vol:${v.root.path}", 0, Modifier) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }

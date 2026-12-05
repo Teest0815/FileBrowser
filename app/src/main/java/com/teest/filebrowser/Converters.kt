@@ -47,12 +47,20 @@ fun toolFor(f: File): ConvertTool = when {
     else -> ConvertTool.ZipCreate
 }
 
+/** A file name that can never point outside its folder (no separators, no "..", no control characters). */
+fun safeFileName(n: String?): String {
+    val c = (n ?: "").substringAfterLast('/').substringAfterLast('\\')
+        .filter { it.code >= 32 && it != ':' && it != '*' && it != '?' && it != '"' && it != '<' && it != '>' && it != '|' }
+        .trim().trimStart('.').take(120)
+    return c.ifBlank { "datei" }
+}
+
 fun displayName(ctx: Context, uri: Uri): String {
     if (uri.scheme == "file") return File(uri.path!!).name
     ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) return it.getString(0)
+        if (it.moveToFirst()) return safeFileName(it.getString(0))
     }
-    return uri.lastPathSegment ?: "datei"
+    return safeFileName(uri.lastPathSegment)
 }
 
 private fun baseName(n: String) = n.substringBeforeLast('.', n)
@@ -198,14 +206,29 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
 fun extractZip(input: java.io.InputStream, dir: File) {
     dir.mkdirs()
     val canonical = dir.canonicalPath
+    var entries = 0
+    var total = 0L
     ZipInputStream(input.buffered()).use { zis ->
         var e = zis.nextEntry
         while (e != null) {
+            if (++entries > 50_000) throw java.io.IOException("Archiv hat zu viele Einträge")
             val target = File(dir, e.name)
             // zip-slip protection
             if (target.canonicalPath.startsWith(canonical + File.separator)) {
                 if (e.isDirectory) target.mkdirs()
-                else { target.parentFile?.mkdirs(); target.outputStream().use { zis.copyTo(it) } }
+                else {
+                    target.parentFile?.mkdirs()
+                    // zip-bomb protection: cap the unpacked size
+                    target.outputStream().use { o ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val r = zis.read(buf); if (r < 0) break
+                            total += r
+                            if (total > 4L shl 30) throw java.io.IOException("Archiv ist entpackt zu groß")
+                            o.write(buf, 0, r)
+                        }
+                    }
+                }
             }
             e = zis.nextEntry
         }

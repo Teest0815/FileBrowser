@@ -235,12 +235,18 @@ fun ScrollThumbBox(
 }
 
 @Composable
-fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), active: () -> Boolean = { true }, content: @Composable BoxScope.() -> Unit) {
+fun LazyScrollThumb(
+    state: LazyListState, modifier: Modifier = Modifier.fillMaxSize(), active: () -> Boolean = { true },
+    startIndex: () -> Int = { 0 }, content: @Composable BoxScope.() -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    // The bar's length must not jump while items enter and leave: it is derived from the average item height, not from
-    // how many items happen to be (partly) visible.
+    // The bar only covers the items from startIndex on (the home screen starts it at "Zuletzt geöffnet"), because the
+    // items before it have very different heights and would make the bar jump. Its length comes from the average
+    // height of the visible items of that range, not from how many are partly visible.
+    fun count() = (state.layoutInfo.totalItemsCount - startIndex()).coerceAtLeast(0)
     fun avgItem(): Float {
-        val v = state.layoutInfo.visibleItemsInfo
+        val st = startIndex()
+        val v = state.layoutInfo.visibleItemsInfo.filter { it.index >= st }
         return if (v.isEmpty()) 1f else (v.sumOf { it.size } / v.size.toFloat()).coerceAtLeast(1f)
     }
     fun visibleCount(): Float {
@@ -251,23 +257,23 @@ fun LazyScrollThumb(state: LazyListState, modifier: Modifier = Modifier.fillMaxS
     ScrollThumbBox(
         modifier,
         progress = {
-            val info = state.layoutInfo
-            val total = info.totalItemsCount
+            val total = count()
             val span = total - visibleCount()
             if (total == 0 || span <= 0.01f) 0f else {
-                val first = info.visibleItemsInfo.firstOrNull()
+                val st = startIndex()
+                val first = state.layoutInfo.visibleItemsInfo.firstOrNull()
                 val frac = if (first != null && first.size > 0) state.firstVisibleItemScrollOffset.toFloat() / first.size else 0f
-                ((state.firstVisibleItemIndex + frac) / span).coerceIn(0f, 1f)
+                ((state.firstVisibleItemIndex + frac - st) / span).coerceIn(0f, 1f)
             }
         },
         viewport = { _ ->
-            val total = state.layoutInfo.totalItemsCount
+            val total = count()
             if (total == 0) 1f else (visibleCount() / total).coerceIn(0.02f, 1f)
         },
-        canScroll = { state.layoutInfo.totalItemsCount > visibleCount() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
+        canScroll = { count() > visibleCount() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
         onSeek = { f ->
-            val span = state.layoutInfo.totalItemsCount - visibleCount()
-            scope.launch { state.scrollToItem((f * span).roundToInt().coerceAtLeast(0)) }
+            val span = count() - visibleCount()
+            scope.launch { state.scrollToItem((startIndex() + f * span).roundToInt().coerceAtLeast(0)) }
         },
         active = active,
         content = content,
@@ -307,9 +313,10 @@ fun ThumbLazyColumn(
     state: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
     active: () -> Boolean = { true },
+    startIndex: () -> Int = { 0 },
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    LazyScrollThumb(state, modifier, active) {
+    LazyScrollThumb(state, modifier, active, startIndex) {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = contentPadding, content = content)
     }
 }
