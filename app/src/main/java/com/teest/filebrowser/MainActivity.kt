@@ -25,7 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.Arrangement
@@ -326,7 +326,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (i.action == ACTION_OPEN_MUSIC) {
+        if (i.action == ACTION_OPEN_MUSIC && settings.musicEnabled) {
             state.stack.clear(); state.selected.clear(); state.tab = 0
             state.stack.add(Screen.Music)
             if (MusicPlayer.get(ctx).mediaItemCount > 0) state.stack.add(Screen.NowPlaying)
@@ -427,11 +427,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
-                NavigationDrawerItem({ Text("3D-Galerie") }, top == Screen.Gallery, {
+                if (settings.galleryEnabled) NavigationDrawerItem({ Text("3D-Galerie") }, top == Screen.Gallery, {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
                     scope.launch { drawerState.close() }
                 }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
-                NavigationDrawerItem({ Text("Musik") }, top == Screen.Music || top == Screen.NowPlaying, {
+                if (settings.musicEnabled) NavigationDrawerItem({ Text("Musik") }, top == Screen.Music || top == Screen.NowPlaying, {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Music)
                     scope.launch { drawerState.close() }
                 }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.MusicNote, null) })
@@ -453,19 +453,18 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
             return@ModalNavigationDrawer
         }
-        val mui = if (MusicPlayer.started) rememberPlayerUi() else null
+        val mui = if (MusicPlayer.started && settings.musicEnabled) rememberPlayerUi() else null
         DisposableEffect(Unit) {
             val lc = (ctx.findActivity() as? androidx.activity.ComponentActivity)?.lifecycle
-            val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) ExternalMedia.start(ctx) }
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && settings.musicEnabled) ExternalMedia.start(ctx) }
             lc?.addObserver(obs)
             onDispose { lc?.removeObserver(obs) }
         }
         val ownMini = mui != null && mui.count > 0 && !(ExternalMedia.active && ExternalMedia.playing && !mui.playing)
-        val extMini = !ownMini && ExternalMedia.active
+        val extMini = settings.musicEnabled && !ownMini && ExternalMedia.active
         val hideBar = top == Screen.NowPlaying || top is Screen.MediaView
         val showMini = (ownMini || extMini) && !hideBar
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.weight(1f).then(if (showMini) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+        Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = dest,
             transitionSpec = {
@@ -514,10 +513,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             }
             }
         }
-        }
-        if (showMini) {
+        if (showMini) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (top == null && state.tab == 1) 88.dp else 8.dp)) {
             if (ownMini && mui != null) MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) } else ExternalMiniPlayer()
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
         }
     }
@@ -539,7 +536,7 @@ fun openFile(
         }
         Kind.Pdf -> state.stack.add(Screen.PdfView(f))
         Kind.Text -> state.stack.add(Screen.TextView(f))
-        Kind.Media -> if (f.ext in (AUDIO_EXT - MIDI_EXT)) playAudioFile(ctx, state, f) else state.stack.add(Screen.MediaView(f))
+        Kind.Media -> if (state.settings.musicEnabled && f.ext in (AUDIO_EXT - MIDI_EXT)) playAudioFile(ctx, state, f) else state.stack.add(Screen.MediaView(f))
         Kind.Archive -> state.stack.add(Screen.ArchiveView(f))
         Kind.Stl -> state.stack.add(Screen.StlView(f))
         Kind.Apk -> installApk(ctx, f)

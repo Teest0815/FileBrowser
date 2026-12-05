@@ -349,8 +349,9 @@ fun FileRow(
     var details by remember { mutableStateOf(false) }
     val selected = f in state.selected
     val selecting = state.selected.isNotEmpty()
+    val nothingStyle = LocalNothing.current
     val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
         tween(200), label = "rowBg",
     )
 

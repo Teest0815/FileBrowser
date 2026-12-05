@@ -61,6 +61,22 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putBoolean("covers", v).apply()
     }
 
+    var musicEnabled by mutableStateOf(prefs.getBoolean("featMusic", false))
+        private set
+    var galleryEnabled by mutableStateOf(prefs.getBoolean("featGallery", false))
+        private set
+
+    fun chooseMusic(v: Boolean) {
+        musicEnabled = v
+        prefs.edit().putBoolean("featMusic", v).apply()
+        if (!v && MusicPlayer.started) runCatching { MusicPlayer.stopAll() }
+    }
+
+    fun chooseGallery(v: Boolean) {
+        galleryEnabled = v
+        prefs.edit().putBoolean("featGallery", v).apply()
+    }
+
     var qrDetect by mutableStateOf(prefs.getBoolean("qr", true))
         private set
 
@@ -264,6 +280,29 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
                 }) { Text("Ordner ändern") }
                 TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
+            }
+
+            Section("Zusatzfunktionen")
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseMusic(!settings.musicEnabled) }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Musik-Player")
+                    Text("Bibliothek, Player, Medienleiste und Audiodateien im Player öffnen",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(settings.musicEnabled, { settings.chooseMusic(it) })
+            }
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseGallery(!settings.galleryEnabled) }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("3D-Galerie")
+                    Text("Bilder als 3D-Szene durchblättern", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(settings.galleryEnabled, { settings.chooseGallery(it) })
             }
 
             Section("Updates")

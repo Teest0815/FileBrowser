@@ -193,6 +193,8 @@ object MusicPlayer {
             setupEq(app, p.audioSessionId)
         }
 
+    fun stopAll() { exo?.let { it.stop(); it.clearMediaItems() } }
+
     fun item(s: Song): MediaItem = MediaItem.Builder()
         .setMediaId(s.path)
         .setUri(Uri.fromFile(s.file))
