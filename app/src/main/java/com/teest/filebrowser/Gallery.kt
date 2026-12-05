@@ -231,13 +231,17 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         val ad = abs(d)
                         val rad = ch * 0.75f
                         if (d >= 0f) {
-                            if (d > 5f) continue
+                            if (d > 3.5f) continue
                             val jit = (((k * 37) % 7) - 3) * 0.006f      // slightly untidy pile
                             val ang = jit
-                            x = rad * sin(ang); y = rad * (1f - cos(ang)) + ch * 0.06f - min(d, 4f) * ch * 0.012f
-                            rotZ = ang * 180f / PI.toFloat()
-                            s = 1f - 0.02f * min(d, 4f)
-                            a = (1f - (d - 3f) / 2f).coerceIn(0f, 1f)
+                            // cards further back slide in from the bottom right towards the pile
+                            val e0 = ((d - 1f) / 2f).coerceIn(0f, 1f)
+                            val e = e0 * e0 * (3f - 2f * e0)
+                            x = rad * sin(ang) + e * w * 0.55f
+                            y = rad * (1f - cos(ang)) + ch * 0.06f - min(d, 1f) * ch * 0.012f + e * ch * 0.9f
+                            rotZ = ang * 180f / PI.toFloat() + e * 22f
+                            s = 1f - 0.02f * min(d, 1f)
+                            a = (1f - (d - 2.4f) / 0.8f).coerceIn(0f, 1f)
                             z = -d
                         } else {
                             if (d < -6f) continue
