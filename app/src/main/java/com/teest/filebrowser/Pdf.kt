@@ -177,8 +177,8 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
     suspend fun widgets(i: Int, values: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>): List<FormWidget> =
         mutex.withLock { box()?.let { readFormWidgets(it, i, values) } ?: emptyList() }
 
-    suspend fun saveForm(values: Map<String, String>, out: File, sizes: Map<String, Float>, fonts: Map<String, Int>): Boolean =
-        mutex.withLock { box()?.let { saveFormCopy(it, values, out, sizes, fonts) } ?: false }
+    suspend fun saveForm(values: Map<String, String>, out: File, sizes: Map<String, Float>, fonts: Map<String, Int>, bold: Map<String, Boolean>, italic: Map<String, Boolean>): Boolean =
+        mutex.withLock { box()?.let { saveFormCopy(it, values, out, sizes, fonts, bold, italic) } ?: false }
 
     fun close() {
         runCatching { renderer.close() }; runCatching { pfd.close() }; runCatching { boxDoc?.close() }
@@ -249,7 +249,7 @@ fun PdfViewer(state: AppState, file: File) {
             val out = withContext(Dispatchers.IO) {
                 val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
                 val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
-                if (holder?.saveForm(formValues.toMap(), t, formStyle.sizes.toMap(), formStyle.fonts.toMap()) == true) t else null
+                if (holder?.saveForm(formValues.toMap(), t, formStyle.sizes.toMap(), formStyle.fonts.toMap(), formStyle.bold.toMap(), formStyle.italic.toMap()) == true) t else null
             }
             if (out != null) { formDirty = false; formStyle.touched = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
             else toast(ctx, "Speichern nicht möglich")
@@ -286,7 +286,7 @@ fun PdfViewer(state: AppState, file: File) {
                 }
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
-                        { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; close() })
+                        { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; state.settings.choosePdfFit(fit); close() })
                     if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, { close(); saveFormNow() })
                 }
             }

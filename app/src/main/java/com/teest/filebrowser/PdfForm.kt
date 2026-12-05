@@ -99,20 +99,32 @@ fun readFormWidgets(doc: PDDocument, pageIndex: Int, values: SnapshotStateMap<St
 class FormStyle {
     val sizes = androidx.compose.runtime.mutableStateMapOf<String, Float>()
     val fonts = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    val bold = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    val italic = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     var focused by mutableStateOf<String?>(null)
     var touched by mutableStateOf(false)
 }
 
+val FONT_NAMES = listOf("Helvetica", "Times", "Courier")
+val PDF_FONTS = listOf(
+    "Helv" to "HELVETICA", "HeBo" to "HELVETICA_BOLD", "HeOb" to "HELVETICA_OBLIQUE", "HeBO" to "HELVETICA_BOLD_OBLIQUE",
+    "TiRo" to "TIMES_ROMAN", "TiBo" to "TIMES_BOLD", "TiIt" to "TIMES_ITALIC", "TiBI" to "TIMES_BOLD_ITALIC",
+    "Cour" to "COURIER", "CoBo" to "COURIER_BOLD", "CoOb" to "COURIER_OBLIQUE", "CoBO" to "COURIER_BOLD_OBLIQUE",
+)
+fun pdfFontName(font: Int, b: Boolean, i: Boolean): String {
+    val base = when (font) { 1 -> arrayOf("TiRo", "TiBo", "TiIt", "TiBI"); 2 -> arrayOf("Cour", "CoBo", "CoOb", "CoBO"); else -> arrayOf("Helv", "HeBo", "HeOb", "HeBO") }
+    return base[if (b && i) 3 else if (b) 1 else if (i) 2 else 0]
+}
+
 val LocalFormStyle = androidx.compose.runtime.staticCompositionLocalOf { FormStyle() }
 
-fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes: Map<String, Float> = emptyMap(), fonts: Map<String, Int> = emptyMap()): Boolean = try {
+fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes: Map<String, Float> = emptyMap(), fonts: Map<String, Int> = emptyMap(), bold: Map<String, Boolean> = emptyMap(), italic: Map<String, Boolean> = emptyMap()): Boolean = try {
     val form = doc.documentCatalog.acroForm ?: throw IllegalStateException()
     var failed = false
     runCatching {
         val dr = form.defaultResources ?: com.tom_roush.pdfbox.pdmodel.PDResources().also { form.defaultResources = it }
-        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("Helv"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
-        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("TiRo"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_ROMAN)
-        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("Cour"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.COURIER)
+        val F = com.tom_roush.pdfbox.pdmodel.font.PDType1Font::class.java
+        for ((n, c) in PDF_FONTS) dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName(n), F.getField(c).get(null) as com.tom_roush.pdfbox.pdmodel.font.PDFont)
     }
     for ((k, v) in values) {
         val f = form.getField(k) ?: continue
@@ -125,8 +137,8 @@ fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes:
                     f.setValue(if (i >= 0 && i < f.optionsExportValues.size) f.optionsExportValues[i] else v)
                 }
                 is PDTextField -> {
-                    if (k in sizes || k in fonts) {
-                        val fn = when (fonts[k] ?: 0) { 1 -> "TiRo"; 2 -> "Cour"; else -> "Helv" }
+                    if (k in sizes || k in fonts || k in bold || k in italic) {
+                        val fn = pdfFontName(fonts[k] ?: 0, bold[k] == true, italic[k] == true)
                         f.defaultAppearance = "/$fn ${sizes[k] ?: 0f} Tf 0 g"
                     }
                     f.setValue(v)
@@ -180,7 +192,9 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
     val chosen = fs.sizes[wd.key]
     val fontPx = if (chosen != null) chosen * fit else if (wd.multiline) 11f * fit else min(basePx * 0.62f, 16f * fit)
     val family = when (fs.fonts[wd.key] ?: 0) { 1 -> FontFamily.Serif; 2 -> FontFamily.Monospace; else -> FontFamily.SansSerif }
-    val style = TextStyle(color = Color.Black, fontSize = with(dens) { fontPx.coerceAtLeast(6f).toSp() }, fontFamily = family)
+    val style = TextStyle(color = Color.Black, fontSize = with(dens) { fontPx.coerceAtLeast(6f).toSp() }, fontFamily = family,
+        fontWeight = if (fs.bold[wd.key] == true) androidx.compose.ui.text.font.FontWeight.Bold else null,
+        fontStyle = if (fs.italic[wd.key] == true) androidx.compose.ui.text.font.FontStyle.Italic else null)
     when (wd.kind) {
         FK_TEXT -> BasicTextField(
             value, { values[wd.key] = it; onEdit() },
@@ -238,10 +252,19 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> 
                 androidx.compose.material3.TextButton({ style.sizes[f] = (size - 1f).coerceAtLeast(5f); style.touched = true }) { Text("A−") }
                 Text("${size.toInt()} pt")
                 androidx.compose.material3.TextButton({ style.sizes[f] = (size + 1f).coerceAtMost(48f); style.touched = true }) { Text("A+") }
-                listOf("Sans", "Serif", "Mono").forEachIndexed { i, n ->
-                    androidx.compose.material3.FilterChip((style.fonts[f] ?: 0) == i, { style.fonts[f] = i; style.touched = true }, { Text(n) },
-                        modifier = Modifier.padding(horizontal = 2.dp))
+                var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                Box {
+                    androidx.compose.material3.TextButton({ open = true }) { Text(FONT_NAMES[style.fonts[f] ?: 0] + " ▾") }
+                    DropdownMenu(open, { open = false }) {
+                        FONT_NAMES.forEachIndexed { i, n ->
+                            DropdownMenuItem({ Text(n) }, { style.fonts[f] = i; style.touched = true; open = false })
+                        }
+                    }
                 }
+                androidx.compose.material3.FilterChip(style.bold[f] == true, { style.bold[f] = style.bold[f] != true; style.touched = true }, { Text("F") },
+                    modifier = Modifier.padding(horizontal = 2.dp))
+                androidx.compose.material3.FilterChip(style.italic[f] == true, { style.italic[f] = style.italic[f] != true; style.touched = true }, { Text("K") },
+                    modifier = Modifier.padding(horizontal = 2.dp))
             }
         }
     }
