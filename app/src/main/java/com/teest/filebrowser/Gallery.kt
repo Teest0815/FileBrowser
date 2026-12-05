@@ -154,7 +154,7 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
     val n = files.size
     val half = when (mode) {
         GalMode.Ring -> 7; GalMode.Helix -> 8; GalMode.Coverflow -> 7; GalMode.Tunnel -> 9
-        GalMode.Fan -> 6; GalMode.Stack -> 6; GalMode.Rolodex -> 6; GalMode.Cube -> 2; GalMode.Wave -> 6
+        GalMode.Fan -> 7; GalMode.Stack -> 6; GalMode.Rolodex -> 6; GalMode.Cube -> 2; GalMode.Wave -> 6
     }
     val lo = when (mode) { GalMode.Tunnel -> -2; GalMode.Stack -> -2; else -> -half }
     val hi = half
@@ -186,7 +186,7 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
         var cw = min(w * 0.5f, h * 0.5f * 0.75f)
         var ch = cw / 0.75f
         if (mode == GalMode.Helix) { ch *= 0.8f; cw *= 0.8f }
-        if (mode == GalMode.Rolodex) { ch *= 0.7f; cw *= 0.7f }
+        if (mode == GalMode.Rolodex) { cw = min(cw * 1.25f, w * 0.8f); ch = cw / 0.75f }
         if (mode == GalMode.Cube) { cw = min(w * 0.78f, h * 0.72f * 0.75f); ch = cw / 0.75f }
         val fixed = Constraints.fixed(cw.toInt().coerceAtLeast(1), ch.toInt().coerceAtLeast(1))
         val placeables = measurables.map { (it.layoutId as Int) to it.measure(fixed) }
@@ -227,15 +227,30 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         y = -(1f - min(ad, 1f)) * ch * 0.03f
                     }
                     GalMode.Fan -> {
+                        // a pile of cards at the bottom pivot: the front card lifts off the pile and joins the fan on the left
                         val ad = abs(d)
-                        if (ad > 5.5f) continue
-                        val ang = (d * 0.26f).coerceIn(-1.4f, 1.4f)
-                        val rad = ch * 0.95f
-                        x = rad * sin(ang); y = rad * (1f - cos(ang)) - ch * 0.12f
-                        rotZ = ang * 180f / PI.toFloat()
-                        rotY = 0f; s = 1f - 0.02f * min(ad, 4f)
-                        a = 1f - 0.10f * min(ad, 5f)
-                        z = -ad
+                        val rad = ch * 0.75f
+                        if (d >= 0f) {
+                            if (d > 5f) continue
+                            val jit = (((k * 37) % 7) - 3) * 0.006f      // slightly untidy pile
+                            val ang = jit
+                            x = rad * sin(ang); y = rad * (1f - cos(ang)) + ch * 0.06f - min(d, 4f) * ch * 0.012f
+                            rotZ = ang * 180f / PI.toFloat()
+                            s = 1f - 0.02f * min(d, 4f)
+                            a = (1f - (d - 3f) / 2f).coerceIn(0f, 1f)
+                            z = -d
+                        } else {
+                            if (d < -6f) continue
+                            val t = -d
+                            val ang = -(t * 0.21f).coerceAtMost(1.3f)
+                            val lift = sin(PI.toFloat() * min(t, 1f)) * ch * 0.14f   // the card is pulled up and off the pile first
+                            x = rad * sin(ang); y = rad * (1f - cos(ang)) + ch * 0.06f - lift
+                            rotZ = ang * 180f / PI.toFloat()
+                            s = 1f + 0.05f * sin(PI.toFloat() * min(t, 1f))
+                            a = (1f - (t - 3.8f) / 2f).coerceIn(0f, 1f)
+                            z = if (t < 1f) 5f - t else -t
+                        }
+                        rotY = 0f
                     }
                     GalMode.Stack -> {
                         if (d < -1f || d > 5.5f) continue
@@ -252,11 +267,11 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         val th = d * 0.44f
                         if (abs(th) > 1.9f) continue
                         val depth = (1f - cos(th)) / 2f
-                        y = ch * 1.15f * sin(th)
+                        y = ch * 1.0f * sin(th)
                         x = 0f; rotY = 0f
                         rotX = -th * 180f / PI.toFloat() * 0.85f
-                        s = 1f - 0.30f * depth
-                        a = 1f - 0.7f * depth
+                        s = 1f - 0.18f * depth
+                        a = 1f - 0.6f * depth
                         z = cos(th)
                     }
                     GalMode.Cube -> {
@@ -270,13 +285,16 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                     }
                     GalMode.Wave -> {
                         val ad = abs(d)
-                        if (ad > 5.5f) continue
-                        x = d * cw * 0.62f
-                        y = sin(d * 0.85f) * ch * 0.30f
-                        rotZ = cos(d * 0.85f) * 9f
-                        rotY = -d.coerceIn(-1.5f, 1.5f) * 16f
-                        s = 1f - 0.07f * min(ad, 4f)
-                        a = 1f - 0.12f * min(ad, 5f)
+                        if (ad > 6f) continue
+                        // every card has its own character (height, tilt, size) so the wave never looks the same twice
+                        fun rnd(i: Int, m: Int): Float { val v = kotlin.math.sin((k * 12.9898f + m * 78.233f + i)) * 43758.547f; return v - kotlin.math.floor(v) }
+                        val r1 = rnd(0, 1); val r2 = rnd(0, 2); val r3 = rnd(0, 3); val r4 = rnd(0, 4)
+                        x = d * cw * (0.55f + 0.15f * r4)
+                        y = sin(d * (0.6f + 0.5f * r1) + r2 * 6.28f) * ch * (0.10f + 0.28f * r3)
+                        rotZ = (r3 - 0.5f) * 26f + cos(d * 0.8f) * 6f
+                        rotY = -d.coerceIn(-1.5f, 1.5f) * (10f + 14f * r1)
+                        s = (0.9f + 0.2f * r2) * (1f - 0.06f * min(ad, 4f))
+                        a = (1f - (ad - 4.5f) / 1.5f).coerceIn(0f, 1f)
                         z = -ad
                     }
                     GalMode.Tunnel -> {
