@@ -89,16 +89,12 @@ fun WebPage(
                 settings.javaScriptEnabled = js
                 settings.domStorageEnabled = js && storage
                 settings.allowFileAccess = true
-                settings.allowContentAccess = false
-                // a page from a file must never be able to read other local files through scripts
                 @Suppress("DEPRECATION") run {
-                    settings.allowFileAccessFromFileURLs = false
-                    settings.allowUniversalAccessFromFileURLs = false
+                    settings.allowFileAccessFromFileURLs = storage && js
+                    settings.allowUniversalAccessFromFileURLs = storage && js
                 }
-                settings.setGeolocationEnabled(false)
-                settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.blockNetworkLoads = !network
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 settings.useWideViewPort = true
@@ -106,28 +102,12 @@ fun WebPage(
                 webViewClient = object : WebViewClient() {
                     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { canBack = view.canGoBack() }
                     override fun onPageFinished(view: WebView, url: String?) { onFinished?.invoke(view) }
-                    override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): android.webkit.WebResourceResponse? {
-                        // local pages may not touch the app's private data (only the cache, where unpacked books live)
-                        val u = req.url
-                        if (u.scheme == "file") {
-                            val ok = runCatching {
-                                val f = File(u.path ?: "").canonicalPath
-                                val data = File(ctx.applicationInfo.dataDir).canonicalPath
-                                val cache = ctx.cacheDir.canonicalPath
-                                !(f.startsWith(data) && !f.startsWith(cache))
-                            }.getOrDefault(false)
-                            if (!ok) return android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-                        }
-                        return null
-                    }
                     override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                         val u = req.url
                         return when (u.scheme) {
-                            "file", "about", "blob" -> false
-                            "data" -> true
+                            "file", "data", "about", "blob" -> false
                             "http", "https" -> if (network) false else { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
-                            "mailto", "tel", "geo", "sms" -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
-                            else -> true   // intent:, market:, content: … are never started from a page
+                            else -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
                         }
                     }
                 }

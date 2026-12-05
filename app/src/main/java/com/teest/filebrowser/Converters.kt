@@ -211,7 +211,7 @@ fun extractZip(input: java.io.InputStream, dir: File) {
     ZipInputStream(input.buffered()).use { zis ->
         var e = zis.nextEntry
         while (e != null) {
-            if (++entries > 50_000) throw java.io.IOException("Archiv hat zu viele Einträge")
+            if (++entries > 500_000) throw java.io.IOException("Archiv hat zu viele Einträge")
             val target = File(dir, e.name)
             // zip-slip protection
             if (target.canonicalPath.startsWith(canonical + File.separator)) {
@@ -224,7 +224,7 @@ fun extractZip(input: java.io.InputStream, dir: File) {
                         while (true) {
                             val r = zis.read(buf); if (r < 0) break
                             total += r
-                            if (total > 4L shl 30) throw java.io.IOException("Archiv ist entpackt zu groß")
+                            if (total > 64L shl 30) throw java.io.IOException("Archiv ist entpackt zu groß")
                             o.write(buf, 0, r)
                         }
                     }

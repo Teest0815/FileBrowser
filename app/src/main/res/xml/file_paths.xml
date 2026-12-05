@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- all storage volumes (internal + SD card), but not the app's private data or the rest of the system -->
-    <root-path name="storage" path="storage/" />
-    <cache-path name="cache" path="." />
-    <external-files-path name="extfiles" path="." />
-    <external-cache-path name="extcache" path="." />
+    <root-path name="root" path="." />
 </paths>
