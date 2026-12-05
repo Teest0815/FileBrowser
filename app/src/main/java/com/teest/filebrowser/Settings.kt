@@ -61,6 +61,14 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putBoolean("covers", v).apply()
     }
 
+    var qrDetect by mutableStateOf(prefs.getBoolean("qr", true))
+        private set
+
+    fun chooseQr(v: Boolean) {
+        qrDetect = v
+        prefs.edit().putBoolean("qr", v).apply()
+    }
+
     var autoUpdate by mutableStateOf(prefs.getBoolean("autoUpdate", true))
         private set
 
@@ -228,6 +236,13 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 Text("Coverbilder bei Musik anzeigen")
                 Switch(settings.showCovers, { settings.chooseCovers(it) })
             }
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseQr(!settings.qrDetect) }
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("QR-Codes in Bildern und PDFs erkennen")
+                Switch(settings.qrDetect, { settings.chooseQr(it) })
+            }
             Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
@@ -284,6 +299,26 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
 }
 
 /** Pick any colour: hue / saturation / brightness sliders or a hex code. */
+private fun hsvColor(h: Float, s: Float, v: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s, v)))
+private fun hueColors() = (0..6).map { hsvColor(it * 60f, 1f, 1f) }
+
+/** A slider whose bar shows the colours the value will produce. */
+@Composable
+private fun GradSlider(value: Float, colors: List<Color>, onChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(14.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(colors)))
+        androidx.compose.material3.Slider(
+            value, onChange, valueRange = valueRange,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                thumbColor = Color.White),
+        )
+    }
+}
+
 @Composable
 fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
     val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toArgb(), it) } }
@@ -300,11 +335,11 @@ fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> 
                 androidx.compose.foundation.layout.Box(
                     Modifier.fillMaxWidth().height(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(color))
                 Text("Farbton", style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(h, { h = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..360f)
+                GradSlider(h, hueColors(), { h = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..360f)
                 Text("Sättigung", style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(sat, { sat = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..1f)
+                GradSlider(sat, listOf(hsvColor(h, 0f, v), hsvColor(h, 1f, v)), { sat = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0f..1f)
                 Text("Helligkeit", style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.Slider(v, { v = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0.15f..1f)
+                GradSlider(v, listOf(hsvColor(h, sat, 0.15f), hsvColor(h, sat, 1f)), { v = it; hex = "%06X".format(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, sat, v))).toArgb() and 0xFFFFFF) }, valueRange = 0.15f..1f)
                 androidx.compose.material3.OutlinedTextField(
                     hex, { t ->
                         hex = t.uppercase().filter { it in "0123456789ABCDEF" }.take(6)

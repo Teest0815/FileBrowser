@@ -105,7 +105,7 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
 
     fun hasAnnots(i: Int): Boolean = annotCache.getOrPut(i) {
         try {
-            box()?.getPage(i)?.annotations?.any { it.subtype != "Link" && it.subtype != "Popup" } ?: false
+            box()?.getPage(i)?.annotations?.any { it.subtype != "Link" && it.subtype != "Popup" && it.subtype != "Widget" } ?: false
         } catch (_: Throwable) { false }
     }
 
@@ -177,8 +177,8 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
     suspend fun widgets(i: Int, values: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>): List<FormWidget> =
         mutex.withLock { box()?.let { readFormWidgets(it, i, values) } ?: emptyList() }
 
-    suspend fun saveForm(values: Map<String, String>, out: File): Boolean =
-        mutex.withLock { box()?.let { saveFormCopy(it, values, out) } ?: false }
+    suspend fun saveForm(values: Map<String, String>, out: File, sizes: Map<String, Float>, fonts: Map<String, Int>): Boolean =
+        mutex.withLock { box()?.let { saveFormCopy(it, values, out, sizes, fonts) } ?: false }
 
     fun close() {
         runCatching { renderer.close() }; runCatching { pfd.close() }; runCatching { boxDoc?.close() }
@@ -231,6 +231,18 @@ fun PdfViewer(state: AppState, file: File) {
     val formValues = remember(file) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var formDirty by remember(file) { mutableStateOf(false) }
     val hasFormFields by produceState(false, holder) { value = holder != null && withContext(Dispatchers.IO) { runCatching { holder.formInfo() }.getOrDefault(false) } }
+    val formStyle = remember(file) { FormStyle() }
+    fun saveFormNow() {
+        vscope.launch {
+            val out = withContext(Dispatchers.IO) {
+                val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
+                val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
+                if (holder?.saveForm(formValues.toMap(), t, formStyle.sizes.toMap(), formStyle.fonts.toMap()) == true) t else null
+            }
+            if (out != null) { formDirty = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
+            else toast(ctx, "Speichern nicht möglich")
+        }
+    }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<PdfHit>>(emptyList()) }
@@ -263,18 +275,7 @@ fun PdfViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; close() })
-                    if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, {
-                        close()
-                        vscope.launch {
-                            val out = withContext(Dispatchers.IO) {
-                                val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
-                                val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
-                                if (holder?.saveForm(formValues.toMap(), t) == true) t else null
-                            }
-                            if (out != null) { formDirty = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
-                            else toast(ctx, "Speichern nicht möglich")
-                        }
-                    })
+                    if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, { close(); saveFormNow() })
                 }
             }
         },
@@ -288,12 +289,17 @@ fun PdfViewer(state: AppState, file: File) {
             }
         } else {
             Box(Modifier.padding(pad).fillMaxSize()) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
                 PagerScrollThumb(pager) {
                 VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
                           hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true }) { docBg = it }
                   }
+                }
+                }
+                if (hasFormFields) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
+                    FormBar(formStyle, formValues, Modifier.align(Alignment.BottomEnd)) { saveFormNow() }
                 }
                 SearchPill(
                     searchOpen, query, { query = it; searched = false }, { runSearch() },
@@ -381,6 +387,12 @@ private fun PdfPageContent(
         }
         value = b
     }
+    val qrOn = LocalSettings.current?.qrDetect != false
+    val qr by produceState<String?>(null, base, isCurrent, qrOn) {
+        val b = base
+        value = if (b != null && isCurrent && qrOn) withContext(Dispatchers.Default) { scanQr(b) } else null
+    }
+    var qrClosed by remember(index) { mutableStateOf(false) }
     LaunchedEffect(base, isCurrent) {
         val b = base
         if (b != null && isCurrent) onBg(withContext(Dispatchers.Default) { edgeColor(b) })
@@ -514,6 +526,7 @@ private fun PdfPageContent(
                 }
             }
         }
+        qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
         if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
     }
 }

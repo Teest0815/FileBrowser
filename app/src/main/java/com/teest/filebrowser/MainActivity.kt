@@ -356,6 +356,9 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             state.stack.isNotEmpty() -> state.pop()
             state.tab == 1 && state.dir.path != state.volumeOf(state.dir).root.path &&
                 state.dir.parentFile != null -> state.dir = state.dir.parentFile!!
+            state.tab == 2 && state.convertTool != null -> {
+                state.convertTool = null; state.convertInputs = emptyList(); state.convertResults = emptyList()
+            }
             else -> state.tab = 0
         }
     }

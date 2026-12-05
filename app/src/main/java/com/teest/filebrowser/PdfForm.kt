@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -13,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -91,9 +94,24 @@ fun readFormWidgets(doc: PDDocument, pageIndex: Int, values: SnapshotStateMap<St
     }
 } catch (_: Throwable) { emptyList() }
 
-fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File): Boolean = try {
+/** Text style chosen while filling in (per field): size in pt and font 0 = sans, 1 = serif, 2 = mono. */
+class FormStyle {
+    val sizes = androidx.compose.runtime.mutableStateMapOf<String, Float>()
+    val fonts = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    var focused by mutableStateOf<String?>(null)
+}
+
+val LocalFormStyle = androidx.compose.runtime.staticCompositionLocalOf { FormStyle() }
+
+fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes: Map<String, Float> = emptyMap(), fonts: Map<String, Int> = emptyMap()): Boolean = try {
     val form = doc.documentCatalog.acroForm ?: throw IllegalStateException()
     var failed = false
+    runCatching {
+        val dr = form.defaultResources ?: com.tom_roush.pdfbox.pdmodel.PDResources().also { form.defaultResources = it }
+        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("Helv"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("TiRo"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_ROMAN)
+        dr.put(com.tom_roush.pdfbox.cos.COSName.getPDFName("Cour"), com.tom_roush.pdfbox.pdmodel.font.PDType1Font.COURIER)
+    }
     for ((k, v) in values) {
         val f = form.getField(k) ?: continue
         try {
@@ -104,7 +122,13 @@ fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File): Boole
                     val i = f.optionsDisplayValues.indexOf(v)
                     f.setValue(if (i >= 0 && i < f.optionsExportValues.size) f.optionsExportValues[i] else v)
                 }
-                is PDTextField -> f.setValue(v)
+                is PDTextField -> {
+                    if (k in sizes || k in fonts) {
+                        val fn = when (fonts[k] ?: 0) { 1 -> "TiRo"; 2 -> "Cour"; else -> "Helv" }
+                        f.defaultAppearance = "/$fn ${sizes[k] ?: 0f} Tf 0 g"
+                    }
+                    f.setValue(v)
+                }
             }
         } catch (_: Throwable) { failed = true }
     }
@@ -150,11 +174,17 @@ private val FieldBg = Color(0xFFDDE8FF)
 private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, String>, onEdit: () -> Unit, basePx: Float, fit: Float) {
     val dens = LocalDensity.current
     val value = values[wd.key] ?: wd.initial
-    val fontPx = if (wd.multiline) 11f * fit else min(basePx * 0.62f, 16f * fit)
-    val style = TextStyle(color = Color.Black, fontSize = with(dens) { fontPx.coerceAtLeast(6f).toSp() })
+    val fs = LocalFormStyle.current
+    val chosen = fs.sizes[wd.key]
+    val fontPx = if (chosen != null) chosen * fit else if (wd.multiline) 11f * fit else min(basePx * 0.62f, 16f * fit)
+    val family = when (fs.fonts[wd.key] ?: 0) { 1 -> FontFamily.Serif; 2 -> FontFamily.Monospace; else -> FontFamily.SansSerif }
+    val style = TextStyle(color = Color.Black, fontSize = with(dens) { fontPx.coerceAtLeast(6f).toSp() }, fontFamily = family)
     when (wd.kind) {
         FK_TEXT -> BasicTextField(
-            value, { values[wd.key] = it; onEdit() }, Modifier.fillMaxSize().background(FieldBg).padding(horizontal = 2.dp),
+            value, { values[wd.key] = it; onEdit() },
+            Modifier.fillMaxSize().background(FieldBg).padding(horizontal = 2.dp).onFocusChanged {
+                if (it.isFocused) fs.focused = wd.key else if (fs.focused == wd.key) fs.focused = null
+            },
             readOnly = wd.readOnly, singleLine = !wd.multiline, textStyle = style,
             decorationBox = { inner ->
                 Box(Modifier.fillMaxSize(), contentAlignment = if (wd.multiline) Alignment.TopStart else Alignment.CenterStart) { inner() }
@@ -183,3 +213,36 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
         }
     }
 }
+
+/** Bottom-right: font controls for the focused text field (above the keyboard) and the save button. */
+@Composable
+fun FormBar(style: FormStyle, values: SnapshotStateMap<String, String>, modifier: Modifier, onSave: () -> Unit) {
+    val f = style.focused
+    androidx.compose.foundation.layout.Column(
+        modifier.androidx_imePadding().padding(12.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+        if (f != null) androidx.compose.material3.Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp,
+        ) {
+            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val size = style.sizes[f] ?: 12f
+                androidx.compose.material3.TextButton({ style.sizes[f] = (size - 1f).coerceAtLeast(5f) }) { Text("A−") }
+                Text("${size.toInt()} pt")
+                androidx.compose.material3.TextButton({ style.sizes[f] = (size + 1f).coerceAtMost(48f) }) { Text("A+") }
+                listOf("Sans", "Serif", "Mono").forEachIndexed { i, n ->
+                    androidx.compose.material3.FilterChip((style.fonts[f] ?: 0) == i, { style.fonts[f] = i }, { Text(n) },
+                        modifier = Modifier.padding(horizontal = 2.dp))
+                }
+            }
+        }
+        androidx.compose.material3.Button(onSave) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
+            Text("Speichern", Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+private fun Modifier.androidx_imePadding(): Modifier = this.imePadding()

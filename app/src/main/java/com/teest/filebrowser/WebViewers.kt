@@ -63,6 +63,7 @@ private fun isDarkTheme() = MaterialTheme.colorScheme.background.luminance() < 0
 fun WebPage(
     url: String, js: Boolean, network: Boolean, modifier: Modifier = Modifier,
     onFinished: ((WebView) -> Unit)? = null, search: WebSearch? = null,
+    storage: Boolean = true, camera: Boolean = true,
 ) {
     val ctx = LocalContext.current
     var wv by remember { mutableStateOf<WebView?>(null) }
@@ -86,11 +87,11 @@ fun WebPage(
         factory = { c ->
             WebView(c).apply {
                 settings.javaScriptEnabled = js
-                settings.domStorageEnabled = js
+                settings.domStorageEnabled = js && storage
                 settings.allowFileAccess = true
                 @Suppress("DEPRECATION") run {
-                    settings.allowFileAccessFromFileURLs = network && js
-                    settings.allowUniversalAccessFromFileURLs = network && js
+                    settings.allowFileAccessFromFileURLs = storage && js
+                    settings.allowUniversalAccessFromFileURLs = storage && js
                 }
                 settings.blockNetworkLoads = !network
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -115,12 +116,14 @@ fun WebPage(
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onShowFileChooser(view: WebView, cb: android.webkit.ValueCallback<Array<Uri>>,
                                                        params: FileChooserParams): Boolean {
+                            if (!storage) { cb.onReceiveValue(null); return true }
                             chooser?.onReceiveValue(null)
                             chooser = cb
                             return try { chooserLauncher.launch(params.createIntent()); true }
                             catch (_: Exception) { chooser = null; cb.onReceiveValue(null); false }
                         }
                         override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                            if (!camera) { request.deny(); return }
                             val need = request.resources.mapNotNull {
                                 when (it) {
                                     android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE -> android.Manifest.permission.CAMERA
@@ -189,10 +192,50 @@ fun DocViewer(state: AppState, file: File) {
 
 // ───────── HTML files (JavaScript + internet allowed) ─────────
 
+/** Per-file rights of an HTML page: bit 1 = storage, 2 = camera/microphone, 4 = internet. All allowed by default. */
+class HtmlPerms(val storage: Boolean, val camera: Boolean, val internet: Boolean)
+
+fun loadHtmlPerms(ctx: android.content.Context, f: File): HtmlPerms {
+    val m = ctx.getSharedPreferences("htmlperms", android.content.Context.MODE_PRIVATE).getInt(f.absolutePath, 7)
+    return HtmlPerms(m and 1 != 0, m and 2 != 0, m and 4 != 0)
+}
+
+fun saveHtmlPerms(ctx: android.content.Context, f: File, p: HtmlPerms) {
+    val m = (if (p.storage) 1 else 0) or (if (p.camera) 2 else 0) or (if (p.internet) 4 else 0)
+    ctx.getSharedPreferences("htmlperms", android.content.Context.MODE_PRIVATE).edit().putInt(f.absolutePath, m).apply()
+}
+
 @Composable
 fun WebFileViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
     val ws = remember { WebSearch() }
+    var perms by remember(file) { mutableStateOf(loadHtmlPerms(ctx, file)) }
+    var permDialog by remember { mutableStateOf(false) }
+    if (permDialog) {
+        var st by remember { mutableStateOf(perms.storage) }
+        var cam by remember { mutableStateOf(perms.camera) }
+        var net by remember { mutableStateOf(perms.internet) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { permDialog = false },
+            title = { Text("Berechtigungen dieser Seite") },
+            text = {
+                Column {
+                    @Composable fun row(t: String, v: Boolean, c: (Boolean) -> Unit) =
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(t, Modifier.weight(1f)); androidx.compose.material3.Switch(v, c)
+                        }
+                    row("Speicherzugriff", st) { st = it }
+                    row("Kamera & Mikrofon", cam) { cam = it }
+                    row("Internetzugriff", net) { net = it }
+                    Text("Wird nur für diese Datei gespeichert.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton({
+                val np = HtmlPerms(st, cam, net); saveHtmlPerms(ctx, file, np); perms = np; permDialog = false
+            }) { Text("Speichern") } },
+            dismissButton = { TextButton({ permDialog = false }) { Text("Abbrechen") } },
+        )
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -201,12 +244,16 @@ fun WebFileViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Quelltext anzeigen") }, { state.stack.add(Screen.TextView(file)); close() },
                         leadingIcon = { Icon(Icons.Filled.Code, null) })
+                    DropdownMenuItem({ Text("Berechtigungen …") }, { permDialog = true; close() })
                 }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            WebPage(fileUrl(file), js = true, network = true, modifier = Modifier.fillMaxSize(), search = ws)
+            androidx.compose.runtime.key(perms.storage, perms.camera, perms.internet) {
+                WebPage(fileUrl(file), js = true, network = perms.internet, modifier = Modifier.fillMaxSize(), search = ws,
+                    storage = perms.storage, camera = perms.camera)
+            }
             WebSearchOverlay(ws)
         }
     }

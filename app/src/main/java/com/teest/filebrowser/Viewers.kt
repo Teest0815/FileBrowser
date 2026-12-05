@@ -211,6 +211,22 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
     val dims by produceState<Pair<Int, Int>?>(null, file, version) {
         value = withContext(Dispatchers.IO) { imageSize(file) }
     }
+    val qrOn = LocalSettings.current?.qrDetect != false
+    val qr by produceState<String?>(null, file, version, qrOn, bitmap) {
+        value = if (!qrOn) null else withContext(Dispatchers.IO) {
+            runCatching {
+                val bm = bitmap ?: run {
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, o)
+                    var sm = 1
+                    while (maxOf(o.outWidth, o.outHeight) / sm > 2000) sm *= 2
+                    android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sm })
+                }
+                bm?.let { scanQr(it) }
+            }.getOrNull()
+        }
+    }
+    var qrClosed by remember(file) { mutableStateOf(false) }
     val angle by androidx.compose.animation.core.animateFloatAsState(
         quarterTurns * 90f, androidx.compose.animation.core.tween(280), label = "rot")
     androidx.compose.runtime.LaunchedEffect(quarterTurns) { scale = 1f; offX = 0f; offY = 0f }
@@ -277,6 +293,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                 contentDescription = file.name, contentScale = ContentScale.Fit, modifier = mod,
             )
         }
+        qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
     }
 }
 
@@ -433,17 +450,55 @@ fun MediaViewer(state: AppState, file: File) {
         }
     }
     DisposableEffect(player) { onDispose { player?.release() } }
+    val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val full = land && player != null
+    // landscape video: hide the system bars (full screen)
+    DisposableEffect(full) {
+        var act: android.content.Context = ctx
+        while (act is android.content.ContextWrapper && act !is android.app.Activity) act = act.baseContext
+        val win = (act as? android.app.Activity)?.window
+        val c = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (full && c != null) {
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { c?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    var zoom by remember(file) { mutableFloatStateOf(1f) }
+    var zx by remember(file) { mutableFloatStateOf(0f) }
+    var zy by remember(file) { mutableFloatStateOf(0f) }
     Scaffold(
         containerColor = Color.Black,
         topBar = {
-            BackTopBar(file.name, { pop(state) }) { ViewerMenu(state, file) }
+            if (!full) BackTopBar(file.name, { pop(state) }) { ViewerMenu(state, file) }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.padding(if (full) androidx.compose.foundation.layout.PaddingValues(0.dp) else pad).fillMaxSize()) {
             if (player == null) MidiPlayer(file)
             else AndroidView(
-                factory = { c -> PlayerView(c).apply { this.player = player; useController = true; controllerShowTimeoutMs = 0 } },
-                modifier = Modifier.fillMaxSize(),
+                factory = { c -> PlayerView(c).apply { this.player = player; useController = true; controllerShowTimeoutMs = 3000 } },
+                modifier = Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            do {
+                                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val n = ev.changes.count { it.pressed }
+                                if (n >= 2 || zoom > 1.01f) {
+                                    val z = if (n >= 2) ev.calculateZoom() else 1f
+                                    val pan = ev.calculatePan()
+                                    val ns = (zoom * z).coerceIn(1f, 6f)
+                                    val mx = size.width * (ns - 1f) / 2f; val my = size.height * (ns - 1f) / 2f
+                                    zx = (zx + pan.x).coerceIn(-mx, mx); zy = (zy + pan.y).coerceIn(-my, my)
+                                    zoom = ns
+                                    if (ns <= 1.001f) { zx = 0f; zy = 0f }
+                                    if (n >= 2 || pan != androidx.compose.ui.geometry.Offset.Zero) ev.changes.forEach { it.consume() }
+                                }
+                            } while (ev.changes.any { it.pressed })
+                        }
+                    }
+                    .graphicsLayer(scaleX = zoom, scaleY = zoom, translationX = zx, translationY = zy),
             )
         }
     }
