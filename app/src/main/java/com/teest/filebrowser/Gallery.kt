@@ -227,34 +227,16 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         y = -(1f - min(ad, 1f)) * ch * 0.03f
                     }
                     GalMode.Fan -> {
-                        // a pile of cards at the bottom pivot: the front card lifts off the pile and joins the fan on the left
                         val ad = abs(d)
-                        val rad = ch * 0.75f
-                        if (d >= 0f) {
-                            if (d > 3.5f) continue
-                            val jit = (((k * 37) % 7) - 3) * 0.006f      // slightly untidy pile
-                            val ang = jit
-                            // cards further back slide in from the bottom right towards the pile
-                            val e0 = ((d - 1f) / 2f).coerceIn(0f, 1f)
-                            val e = e0 * e0 * (3f - 2f * e0)
-                            x = rad * sin(ang) + e * w * 0.55f
-                            y = rad * (1f - cos(ang)) + ch * 0.06f - min(d, 1f) * ch * 0.012f + e * ch * 0.9f
-                            rotZ = ang * 180f / PI.toFloat() + e * 22f
-                            s = 1f - 0.02f * min(d, 1f)
-                            a = (1f - (d - 2.4f) / 0.8f).coerceIn(0f, 1f)
-                            z = -d
-                        } else {
-                            if (d < -6f) continue
-                            val t = -d
-                            val ang = -(t * 0.21f).coerceAtMost(1.3f)
-                            val lift = sin(PI.toFloat() * min(t, 1f)) * ch * 0.14f   // the card is pulled up and off the pile first
-                            x = rad * sin(ang); y = rad * (1f - cos(ang)) + ch * 0.06f - lift
-                            rotZ = ang * 180f / PI.toFloat()
-                            s = 1f + 0.05f * sin(PI.toFloat() * min(t, 1f))
-                            a = (1f - (t - 3.8f) / 2f).coerceIn(0f, 1f)
-                            z = if (t < 1f) 5f - t else -t
-                        }
-                        rotY = 0f
+                        if (ad > 6.5f) continue
+                        val ang = (d * 0.26f).coerceIn(-1.5f, 1.5f)
+                        val rad = ch * 0.95f
+                        x = rad * sin(ang); y = rad * (1f - cos(ang)) - ch * 0.12f
+                        rotZ = ang * 180f / PI.toFloat()
+                        rotY = 0f; s = 1f - 0.02f * min(ad, 4f)
+                        // cards fade in and out at the ends of the fan instead of popping
+                        a = (1f - (ad - 3.6f) / 2.6f).coerceIn(0f, 1f)
+                        z = -ad
                     }
                     GalMode.Stack -> {
                         if (d < -1f || d > 5.5f) continue
