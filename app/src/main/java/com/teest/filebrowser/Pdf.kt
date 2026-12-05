@@ -354,7 +354,7 @@ fun PdfViewer(state: AppState, file: File) {
                     FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp)) { saveFormNow() }
                 }
                 if (editMode) PdfEditBar(edit, { editMode = false; edit.pen = null; edit.pending = null; edit.selected = -1 },
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).navigationBarsPadding())
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
                 SearchPill(
                     searchOpen, query, { query = it; searched = false }, { runSearch() },
                     status = when { hits.isNotEmpty() -> "${hitIdx + 1}/${hits.size}"; searched -> "Keine Treffer"; else -> null },
