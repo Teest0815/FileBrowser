@@ -17,6 +17,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -719,7 +720,7 @@ fun NowPlayingScreen(state: AppState) {
                         DropdownMenuItem({ Text("Zur Playlist hinzufügen") }, { menu = false; dialog = "addlist" },
                             leadingIcon = { Icon(Icons.Filled.PlaylistAdd, null) })
                         DropdownMenuItem({ Text("Musikbibliothek") }, { menu = false; state.stack.add(Screen.Music) },
-                            leadingIcon = { Icon(Icons.Filled.LibraryMusic, null) })
+                            leadingIcon = { Icon(Icons.Filled.MusicNote, null) })
                         DropdownMenuItem({ Text("Wiedergabe beenden") }, {
                             menu = false; p.stop(); p.clearMediaItems(); state.pop()
                         }, leadingIcon = { Icon(Icons.Filled.Close, null) })
@@ -948,7 +949,7 @@ fun MusicScreen(state: AppState) {
                     })
                 }
                 all.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(Icons.Filled.LibraryMusic, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Filled.MusicNote, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     Text("Keine Musik gefunden", style = MaterialTheme.typography.titleMedium)
                     Text("Titel unter 15 Sekunden werden ignoriert. Neu hinzugefügte Dateien erscheinen nach dem Medien-Scan des Systems.",

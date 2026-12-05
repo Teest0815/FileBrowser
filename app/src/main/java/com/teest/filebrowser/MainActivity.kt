@@ -427,7 +427,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                 NavigationDrawerItem({ Text("Musik") }, top == Screen.Music || top == Screen.NowPlaying, {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Music)
                     scope.launch { drawerState.close() }
-                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.LibraryMusic, null) })
+                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.MusicNote, null) })
                 NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
                     state.selected.clear(); state.stack.clear()
                     state.stack.add(Screen.Share(emptyList(), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))
