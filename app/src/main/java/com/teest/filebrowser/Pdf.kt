@@ -195,6 +195,18 @@ enum class PdfFit(val label: String) { Height("Höhe"), Page("Ganze Seite") }
 
 private const val MAX_ZOOM = 24f
 
+/** Share of non-white, non-transparent pixels (sampled) – tells whether a render actually contains the page content. */
+private fun inkRatio(b: Bitmap): Float {
+    var ink = 0; var n = 0
+    val gx = 80; val gy = 80
+    for (iy in 0 until gy) for (ix in 0 until gx) {
+        val c = b.getPixel(ix * (b.width - 1) / (gx - 1), iy * (b.height - 1) / (gy - 1))
+        n++
+        if (AColor.alpha(c) > 20 && (AColor.red(c) < 235 || AColor.green(c) < 235 || AColor.blue(c) < 235)) ink++
+    }
+    return ink.toFloat() / n
+}
+
 private fun clampOff(off: Float, displayed: Float, view: Float): Float =
     if (displayed <= view) 0f else off.coerceIn(-(displayed - view) / 2f, (displayed - view) / 2f)
 
@@ -239,7 +251,7 @@ fun PdfViewer(state: AppState, file: File) {
                 val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
                 if (holder?.saveForm(formValues.toMap(), t, formStyle.sizes.toMap(), formStyle.fonts.toMap()) == true) t else null
             }
-            if (out != null) { formDirty = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
+            if (out != null) { formDirty = false; formStyle.touched = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
             else toast(ctx, "Speichern nicht möglich")
         }
     }
@@ -299,7 +311,7 @@ fun PdfViewer(state: AppState, file: File) {
                 }
                 }
                 if (hasFormFields) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
-                    FormBar(formStyle, formValues, Modifier.align(Alignment.BottomEnd)) { saveFormNow() }
+                    FormBar(formStyle, formDirty, Modifier.align(Alignment.BottomEnd)) { saveFormNow() }
                 }
                 SearchPill(
                     searchOpen, query, { query = it; searched = false }, { runSearch() },
@@ -369,13 +381,7 @@ private fun PdfPageContent(
         val bh = (ph * fit).toInt().coerceIn(1, 4096)
         val b = withContext(Dispatchers.IO) {
             holder.mutex.withLock {
-                // pages with annotations: PDFBox draws highlights / notes correctly, at a higher resolution because tiles are skipped
-                val viaBox = if (holder.hasAnnots(index)) {
-                    val sc = min(fit * 2.5f, 4096f / max(pw, ph))
-                    holder.renderAnnotated(index, sc)
-                } else null
-                if (viaBox != null) { annotated = true; return@withLock viaBox }
-                runCatching {
+                val normal = runCatching {
                     holder.renderer.openPage(index).use { p ->
                         val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
                         out.eraseColor(AColor.WHITE)
@@ -383,6 +389,15 @@ private fun PdfPageContent(
                         out
                     }
                 }.getOrNull()
+                // pages with annotations: PDFBox draws highlights / notes more faithfully, but if it loses the page content
+                // (only the drawn-on parts remain) the system render is used instead
+                val viaBox = if (holder.hasAnnots(index)) {
+                    val sc = min(fit * 2.5f, 4096f / max(pw, ph))
+                    holder.renderAnnotated(index, sc)
+                } else null
+                if (viaBox != null && (normal == null || inkRatio(viaBox) >= 0.6f * inkRatio(normal))) { annotated = true; return@withLock viaBox }
+                annotated = false
+                normal
             }
         }
         value = b

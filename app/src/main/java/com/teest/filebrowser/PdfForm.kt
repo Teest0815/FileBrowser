@@ -100,6 +100,7 @@ class FormStyle {
     val sizes = androidx.compose.runtime.mutableStateMapOf<String, Float>()
     val fonts = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     var focused by mutableStateOf<String?>(null)
+    var touched by mutableStateOf(false)
 }
 
 val LocalFormStyle = androidx.compose.runtime.staticCompositionLocalOf { FormStyle() }
@@ -217,31 +218,31 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
 
 /** Bottom-right: font controls for the focused text field (above the keyboard) and the save button. */
 @Composable
-fun FormBar(style: FormStyle, values: SnapshotStateMap<String, String>, modifier: Modifier, onSave: () -> Unit) {
+fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> Unit) {
     val f = style.focused
     androidx.compose.foundation.layout.Column(
         modifier.androidx_imePadding().padding(12.dp),
         horizontalAlignment = Alignment.End,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
+        if (dirty || style.touched) androidx.compose.material3.Button(onSave) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
+            Text("Speichern", Modifier.padding(start = 6.dp))
+        }
         if (f != null) androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
             color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp,
         ) {
             androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val size = style.sizes[f] ?: 12f
-                androidx.compose.material3.TextButton({ style.sizes[f] = (size - 1f).coerceAtLeast(5f) }) { Text("A−") }
+                androidx.compose.material3.TextButton({ style.sizes[f] = (size - 1f).coerceAtLeast(5f); style.touched = true }) { Text("A−") }
                 Text("${size.toInt()} pt")
-                androidx.compose.material3.TextButton({ style.sizes[f] = (size + 1f).coerceAtMost(48f) }) { Text("A+") }
+                androidx.compose.material3.TextButton({ style.sizes[f] = (size + 1f).coerceAtMost(48f); style.touched = true }) { Text("A+") }
                 listOf("Sans", "Serif", "Mono").forEachIndexed { i, n ->
-                    androidx.compose.material3.FilterChip((style.fonts[f] ?: 0) == i, { style.fonts[f] = i }, { Text(n) },
+                    androidx.compose.material3.FilterChip((style.fonts[f] ?: 0) == i, { style.fonts[f] = i; style.touched = true }, { Text(n) },
                         modifier = Modifier.padding(horizontal = 2.dp))
                 }
             }
-        }
-        androidx.compose.material3.Button(onSave) {
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
-            Text("Speichern", Modifier.padding(start = 6.dp))
         }
     }
 }
