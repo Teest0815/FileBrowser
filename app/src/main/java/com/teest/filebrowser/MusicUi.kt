@@ -846,7 +846,7 @@ fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
     val pos by rememberPosition(ui)
     val frac = if (pos.second > 0) (pos.first.toFloat() / pos.second).coerceIn(0f, 1f) else 0f
     Surface(
-        onClick = onOpen, shape = RoundedCornerShape(24.dp), color = tint.container,
+        onClick = onOpen, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Column {
@@ -856,12 +856,12 @@ fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
                     Text(ui.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                     Text(ui.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
-                Box(Modifier.size(44.dp).clip(CircleShape).background(tint.accent).clickable { ui.toggle() }, contentAlignment = Alignment.Center) {
-                    Icon(if (ui.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", tint = tint.onAccent)
+                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { ui.toggle() }, contentAlignment = Alignment.Center) {
+                    Icon(if (ui.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 IconButton({ ui.p.seekToNextMediaItem() }) { Icon(Icons.Filled.SkipNext, "Weiter") }
             }
-            LinearProgressIndicator({ frac }, Modifier.fillMaxWidth().height(3.dp), color = tint.accent, trackColor = Color.Transparent)
+            LinearProgressIndicator({ frac }, Modifier.fillMaxWidth().height(3.dp), color = MaterialTheme.colorScheme.primary, trackColor = Color.Transparent)
         }
     }
 }
@@ -931,6 +931,10 @@ fun MusicScreen(state: AppState) {
                         IconButton({ moreMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
                         DropdownMenu(moreMenu, { moreMenu = false }) {
                             DropdownMenuItem({ Text("Ordner") }, { moreMenu = false; tab = 5 }, leadingIcon = { Icon(Icons.Filled.Folder, null) })
+                            if (!ExternalMedia.enabled(ctx)) DropdownMenuItem({ Text("Medien anderer Apps anzeigen …") }, {
+                                moreMenu = false
+                                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }, leadingIcon = { Icon(Icons.Filled.MusicNote, null) })
                             DropdownMenuItem({ Text("Neue Playlist") }, { moreMenu = false; newList = true }, leadingIcon = { Icon(Icons.Filled.Add, null) })
                             DropdownMenuItem({ Text("Bibliothek neu laden") }, {
                                 moreMenu = false

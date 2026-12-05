@@ -453,7 +453,16 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             return@ModalNavigationDrawer
         }
         val mui = if (MusicPlayer.started) rememberPlayerUi() else null
-        val showMini = mui != null && mui.count > 0 && top != Screen.NowPlaying && top !is Screen.MediaView
+        DisposableEffect(Unit) {
+            val lc = (ctx.findActivity() as? androidx.activity.ComponentActivity)?.lifecycle
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) ExternalMedia.start(ctx) }
+            lc?.addObserver(obs)
+            onDispose { lc?.removeObserver(obs) }
+        }
+        val ownMini = mui != null && mui.count > 0 && !(ExternalMedia.active && ExternalMedia.playing && !mui.playing)
+        val extMini = !ownMini && ExternalMedia.active
+        val hideBar = top == Screen.NowPlaying || top is Screen.MediaView
+        val showMini = (ownMini || extMini) && !hideBar
         Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).then(if (showMini) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
         AnimatedContent(
@@ -505,8 +514,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             }
         }
         }
-        if (showMini && mui != null) {
-            MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) }
+        if (showMini) {
+            if (ownMini && mui != null) MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) } else ExternalMiniPlayer()
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
         }

@@ -1,0 +1,121 @@
+package com.teest.filebrowser
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+
+/** Only needed so that Android lets us read the active media sessions of other apps (no notifications are read). */
+class MediaListener : NotificationListenerService()
+
+/** Media that plays in other apps (Spotify, YouTube, …), mirrored from the system media sessions. */
+object ExternalMedia {
+    var title by mutableStateOf("")
+    var artist by mutableStateOf("")
+    var art by mutableStateOf<Bitmap?>(null)
+    var playing by mutableStateOf(false)
+    var active by mutableStateOf(false)
+    private var ctrl: MediaController? = null
+    private var started = false
+
+    fun enabled(ctx: Context) = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+
+    private val cb = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) { refresh() }
+        override fun onMetadataChanged(metadata: MediaMetadata?) { refresh() }
+    }
+
+    fun start(ctx: Context) {
+        val app = ctx.applicationContext
+        if (started || !enabled(app)) return
+        runCatching {
+            val msm = app.getSystemService(MediaSessionManager::class.java)
+            val cn = ComponentName(app, MediaListener::class.java)
+            msm.addOnActiveSessionsChangedListener({ l -> pick(app, l.orEmpty()) }, cn, Handler(Looper.getMainLooper()))
+            pick(app, msm.getActiveSessions(cn))
+            started = true
+        }
+    }
+
+    private fun pick(ctx: Context, list: List<MediaController>) {
+        val l = list.filter { it.packageName != ctx.packageName && it.metadata != null }
+        val c = l.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: l.firstOrNull()
+        if (c?.sessionToken != ctrl?.sessionToken) {
+            ctrl?.unregisterCallback(cb)
+            ctrl = c
+            c?.registerCallback(cb, Handler(Looper.getMainLooper()))
+        }
+        refresh()
+    }
+
+    private fun refresh() {
+        val c = ctrl
+        if (c == null) { active = false; playing = false; return }
+        val m = c.metadata
+        val st = c.playbackState?.state
+        title = m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+        artist = m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+        art = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        playing = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        active = title.isNotEmpty() && st != null && st != PlaybackState.STATE_STOPPED && st != PlaybackState.STATE_NONE
+    }
+
+    fun toggle() { ctrl?.transportControls?.let { if (playing) it.pause() else it.play() } }
+    fun next() { ctrl?.transportControls?.skipToNext() }
+    fun prev() { ctrl?.transportControls?.skipToPrevious() }
+    fun open() { runCatching { ctrl?.sessionActivity?.send() } }
+}
+
+@Composable
+fun ExternalMiniPlayer() {
+    Surface(
+        onClick = { ExternalMedia.open() }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                val b = ExternalMedia.art
+                if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Icon(Icons.Filled.MusicNote, null)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(ExternalMedia.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                Text(ExternalMedia.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton({ ExternalMedia.prev() }) { Icon(Icons.Filled.SkipPrevious, "Zurück") }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { ExternalMedia.toggle() }, contentAlignment = Alignment.Center) {
+                Icon(if (ExternalMedia.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", tint = MaterialTheme.colorScheme.onPrimary)
+            }
+            IconButton({ ExternalMedia.next() }) { Icon(Icons.Filled.SkipNext, "Weiter") }
+        }
+    }
+}
