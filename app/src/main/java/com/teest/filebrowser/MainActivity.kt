@@ -88,6 +88,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Gallery : Screen
     data object GallerySettings : Screen
+    data object Music : Screen
+    data object NowPlaying : Screen
     data class Share(val files: List<File>, val receiveDir: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
@@ -190,7 +192,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.action == ACTION_OPEN_MUSIC) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -219,7 +221,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY || intent.action == ACTION_OPEN_MUSIC) incoming = intent
     }
 }
 
@@ -317,7 +319,12 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (i.action == ACTION_OPEN_GALLERY) {
+        if (i.action == ACTION_OPEN_MUSIC) {
+            state.stack.clear(); state.selected.clear(); state.tab = 0
+            state.stack.add(Screen.Music)
+            if (MusicPlayer.get(ctx).mediaItemCount > 0) state.stack.add(Screen.NowPlaying)
+            state.shortcutOpen = false; state.fromExternal = true
+        } else if (i.action == ACTION_OPEN_GALLERY) {
             state.stack.clear(); state.selected.clear(); state.tab = 0
             state.stack.add(Screen.Gallery)
             state.shortcutOpen = false; state.fromExternal = true
@@ -417,6 +424,10 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
                     scope.launch { drawerState.close() }
                 }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
+                NavigationDrawerItem({ Text("Musik") }, top == Screen.Music || top == Screen.NowPlaying, {
+                    state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Music)
+                    scope.launch { drawerState.close() }
+                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.LibraryMusic, null) })
                 NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
                     state.selected.clear(); state.stack.clear()
                     state.stack.add(Screen.Share(emptyList(), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))
@@ -473,6 +484,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     Screen.Settings -> SettingsScreen(state, recents)
                     Screen.Gallery -> GalleryScreen(state)
                     Screen.GallerySettings -> GallerySettingsScreen(state)
+                    Screen.Music -> MusicScreen(state)
+                    Screen.NowPlaying -> NowPlayingScreen(state)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
@@ -500,7 +513,7 @@ fun openFile(
         }
         Kind.Pdf -> state.stack.add(Screen.PdfView(f))
         Kind.Text -> state.stack.add(Screen.TextView(f))
-        Kind.Media -> state.stack.add(Screen.MediaView(f))
+        Kind.Media -> if (f.ext in (AUDIO_EXT - MIDI_EXT)) playAudioFile(ctx, state, f) else state.stack.add(Screen.MediaView(f))
         Kind.Archive -> state.stack.add(Screen.ArchiveView(f))
         Kind.Stl -> state.stack.add(Screen.StlView(f))
         Kind.Apk -> installApk(ctx, f)

@@ -27,11 +27,18 @@ class AudioCoverKeyer : Keyer<AudioCover> {
 
 class AudioCoverFetcher(private val data: AudioCover, private val options: Options) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        val bytes = withContext(Dispatchers.IO) { findCover(data.file) } ?: return null
+        val bytes = withContext(Dispatchers.IO) { loadAudioCoverBytes(data.file) } ?: return null
         return SourceResult(ImageSource(Buffer().write(bytes), options.context), null, DataSource.DISK)
     }
 
-    private fun findCover(f: File): ByteArray? {
+    class Factory : Fetcher.Factory<AudioCover> {
+        override fun create(data: AudioCover, options: Options, imageLoader: ImageLoader): Fetcher = AudioCoverFetcher(data, options)
+    }
+}
+
+/** Embedded picture of an audio file, or cover.jpg / folder.jpg next to it. */
+fun loadAudioCoverBytes(f: File): ByteArray? {
+    run {
         val embedded = runCatching {
             val r = MediaMetadataRetriever()
             try { r.setDataSource(f.path); r.embeddedPicture } finally { runCatching { r.release() } }
@@ -43,9 +50,5 @@ class AudioCoverFetcher(private val data: AudioCover, private val options: Optio
             if (c.isFile && c.length() < 8 * 1024 * 1024) return runCatching { c.readBytes() }.getOrNull()
         }
         return null
-    }
-
-    class Factory : Fetcher.Factory<AudioCover> {
-        override fun create(data: AudioCover, options: Options, imageLoader: ImageLoader): Fetcher = AudioCoverFetcher(data, options)
     }
 }
