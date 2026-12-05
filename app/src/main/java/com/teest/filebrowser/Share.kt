@@ -402,7 +402,7 @@ fun ShareScreen(state: AppState, files: List<File>, receiveDir: File) {
 
 /** In-app picker (files and folders) for the share screen. */
 @Composable
-private fun SharePicker(state: AppState, onDone: (List<File>) -> Unit, onCancel: () -> Unit) {
+fun SharePicker(state: AppState, onDone: (List<File>) -> Unit, onCancel: () -> Unit) {
     val picked = remember { mutableStateListOf<File>() }
     var dir by remember { mutableStateOf(storageRoot) }
     val vol = state.volumeOf(dir)

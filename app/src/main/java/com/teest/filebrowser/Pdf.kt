@@ -277,14 +277,17 @@ fun PdfViewer(state: AppState, file: File) {
     var formDirty by remember(file) { mutableStateOf(false) }
     val hasFormFields by produceState(false, holder) { value = holder != null && withContext(Dispatchers.IO) { runCatching { holder.formInfo() }.getOrDefault(false) } }
     val formStyle = remember(file) { FormStyle() }
+    val edit = remember(file) { PdfEditState() }
+    var editMode by remember(file) { mutableStateOf(false) }
     fun saveFormNow() {
         vscope.launch {
             val out = withContext(Dispatchers.IO) {
                 val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
-                val t = uniqueFile(dir, file.nameWithoutExtension + "_ausgefüllt.pdf")
-                if (holder?.saveForm(formValues.toMap(), t, formStyle.sizes.toMap(), formStyle.fonts.toMap(), formStyle.bold.toMap(), formStyle.italic.toMap()) == true) t else null
+                val t = uniqueFile(dir, file.nameWithoutExtension + (if (edit.items.isNotEmpty()) "_bearbeitet.pdf" else "_ausgefüllt.pdf"))
+                if (savePdfEdits(ctx, file, t, formValues.toMap(), formStyle.sizes.toMap(), formStyle.fonts.toMap(),
+                        formStyle.bold.toMap(), formStyle.italic.toMap(), edit.items.toList())) t else null
             }
-            if (out != null) { formDirty = false; formStyle.touched = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
+            if (out != null) { formDirty = false; formStyle.touched = false; edit.dirty = false; toast(ctx, "Gespeichert: ${out.name}"); state.refresh() }
             else toast(ctx, "Speichern nicht möglich")
         }
     }
@@ -320,6 +323,9 @@ fun PdfViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; state.settings.choosePdfFit(fit); close() })
+                    DropdownMenuItem({ Text(if (editMode) "Bearbeiten beenden" else "Bearbeiten (Text, Unterschrift …)") },
+                        { editMode = !editMode; if (!editMode) { edit.pen = null; edit.pending = null; edit.selected = -1 }; close() })
+                    DropdownMenuItem({ Text("Seiten verwalten …") }, { close(); state.stack.add(Screen.PdfPages(file)) })
                     if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, { close(); saveFormNow() })
                 }
             }
@@ -336,16 +342,19 @@ fun PdfViewer(state: AppState, file: File) {
             Box(Modifier.padding(pad).fillMaxSize()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
                 PagerScrollThumb(pager) {
-                VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
+                VerticalPager(pager, Modifier.fillMaxSize(), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
-                          hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true }) { docBg = it }
+                          hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true },
+                          edit = edit, editMode = editMode) { docBg = it }
                   }
                 }
                 }
-                if (hasFormFields) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
-                    FormBar(formStyle, formDirty, Modifier.align(Alignment.BottomEnd)) { saveFormNow() }
+                if (hasFormFields || edit.items.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
+                    FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp)) { saveFormNow() }
                 }
+                if (editMode) PdfEditBar(edit, { editMode = false; edit.pen = null; edit.pending = null; edit.selected = -1 },
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).navigationBarsPadding())
                 SearchPill(
                     searchOpen, query, { query = it; searched = false }, { runSearch() },
                     status = when { hits.isNotEmpty() -> "${hitIdx + 1}/${hits.size}"; searched -> "Keine Treffer"; else -> null },
@@ -372,7 +381,7 @@ fun PdfViewer(state: AppState, file: File) {
 private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurrent: Boolean,
                         hits: List<IndexedValue<PdfHit>>, activeHit: Int,
                         form: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>?, onFormEdit: () -> Unit,
-                        onBg: (Color) -> Unit) {
+                        edit: PdfEditState, editMode: Boolean, onBg: (Color) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
@@ -385,7 +394,7 @@ private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurren
         }
         val sz = size
         if (sz == null) AppCircularProgress(Modifier.align(Alignment.Center))
-        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, hits, activeHit, form, onFormEdit, onBg)
+        else PdfPageContent(holder, index, sz.width.toFloat(), sz.height.toFloat(), w, h, fitMode, isCurrent, hits, activeHit, form, onFormEdit, edit, editMode, onBg)
     }
 }
 
@@ -393,7 +402,8 @@ private fun PdfZoomPage(holder: PdfHolder, index: Int, fitMode: PdfFit, isCurren
 private fun PdfPageContent(
     holder: PdfHolder, index: Int, pw: Float, ph: Float, w: Float, h: Float,
     fitMode: PdfFit, isCurrent: Boolean, hits: List<IndexedValue<PdfHit>>, activeHit: Int,
-    form: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>?, onFormEdit: () -> Unit, onBg: (Color) -> Unit,
+    form: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>?, onFormEdit: () -> Unit,
+    edit: PdfEditState, editMode: Boolean, onBg: (Color) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val widgets by produceState<List<FormWidget>>(emptyList(), index, form != null) {
@@ -520,6 +530,8 @@ private fun PdfPageContent(
                             applyTransform(event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
                             event.changes.forEach { it.consume() }
                             decided = true; horizontal = true
+                        } else if (pressed == 1 && editMode && edit.pen != null) {
+                            // drawing with the pen / marker: the finger belongs to the drawing layer
                         } else if (pressed == 1) {
                             val pan = event.calculatePan()
                             if (scale > 1.01f) {
@@ -576,5 +588,7 @@ private fun PdfPageContent(
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
         if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
+        PdfEditOverlay(edit, index, editMode, pw, ph, fit, w, h, { scale }, { offX }, { offY })
+        if (editMode) PdfEditInput(edit, index, pw, ph, fit, w, h, { scale }, { offX }, { offY })
     }
 }

@@ -118,9 +118,10 @@ fun pdfFontName(font: Int, b: Boolean, i: Boolean): String {
 
 val LocalFormStyle = androidx.compose.runtime.staticCompositionLocalOf { FormStyle() }
 
-fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes: Map<String, Float> = emptyMap(), fonts: Map<String, Int> = emptyMap(), bold: Map<String, Boolean> = emptyMap(), italic: Map<String, Boolean> = emptyMap()): Boolean = try {
-    val form = doc.documentCatalog.acroForm ?: throw IllegalStateException()
+fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes: Map<String, Float> = emptyMap(), fonts: Map<String, Int> = emptyMap(), bold: Map<String, Boolean> = emptyMap(), italic: Map<String, Boolean> = emptyMap(), extra: (PDDocument) -> Unit = {}): Boolean = try {
+    val form = doc.documentCatalog.acroForm
     var failed = false
+    if (form != null && values.isNotEmpty()) {
     runCatching {
         val dr = form.defaultResources ?: com.tom_roush.pdfbox.pdmodel.PDResources().also { form.defaultResources = it }
         val F = com.tom_roush.pdfbox.pdmodel.font.PDType1Font::class.java
@@ -147,6 +148,8 @@ fun saveFormCopy(doc: PDDocument, values: Map<String, String>, out: File, sizes:
         } catch (_: Throwable) { failed = true }
     }
     if (failed) form.needAppearances = true
+    }
+    extra(doc)
     doc.save(out)
     true
 } catch (_: Throwable) { false }

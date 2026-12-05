@@ -77,6 +77,7 @@ sealed interface Screen {
     data class ImageView(val files: List<File>, val index: Int) : Screen
     data class TextView(val file: File) : Screen
     data class PdfView(val file: File) : Screen
+    data class PdfPages(val file: File) : Screen
     data class MediaView(val file: File) : Screen
     data class ArchiveView(val file: File) : Screen
     data class DocView(val file: File) : Screen
@@ -462,6 +463,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.ImageView -> ImageViewer(state, s.files, s.index)
                     is Screen.TextView -> TextViewer(state, s.file)
                     is Screen.PdfView -> PdfViewer(state, s.file)
+                    is Screen.PdfPages -> PdfPagesScreen(state, s.file)
                     is Screen.MediaView -> MediaViewer(state, s.file)
                     is Screen.ArchiveView -> ArchiveViewer(state, recents, s.file)
                     is Screen.DocView -> DocViewer(state, s.file)
