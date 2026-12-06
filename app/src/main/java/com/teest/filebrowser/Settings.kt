@@ -61,15 +61,14 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putBoolean("covers", v).apply()
     }
 
-    var musicEnabled by mutableStateOf(prefs.getBoolean("featMusic", false))
+    var mediaBar by mutableStateOf(prefs.getBoolean("mediaBar", true))
         private set
     var galleryEnabled by mutableStateOf(prefs.getBoolean("featGallery", false))
         private set
 
-    fun chooseMusic(v: Boolean) {
-        musicEnabled = v
-        prefs.edit().putBoolean("featMusic", v).apply()
-        if (!v && MusicPlayer.started) runCatching { MusicPlayer.stopAll() }
+    fun chooseMediaBar(v: Boolean) {
+        mediaBar = v
+        prefs.edit().putBoolean("mediaBar", v).apply()
     }
 
     fun chooseGallery(v: Boolean) {
@@ -282,18 +281,31 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
             }
 
-            Section("Zusatzfunktionen")
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseMusic(!settings.musicEnabled) }
+            Section("Plugins")
+            Row(Modifier.fillMaxWidth().clickable { state.stack.add(Screen.Plugins) }
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Plugin-Store")
+                    Text("Zusatzfunktionen wie den Musik-Player installieren, aktualisieren oder entfernen",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            val pctx = androidx.compose.ui.platform.LocalContext.current
+            Row(Modifier.fillMaxWidth().clickable { settings.chooseMediaBar(!settings.mediaBar) }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Musik-Player")
-                    Text("Bibliothek, Player, Medienleiste und Audiodateien im Player öffnen",
+                    Text("Medienleiste")
+                    Text("Zeigt laufende Musik und Videos (auch aus anderen Apps) als schwebende Leiste",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(settings.musicEnabled, { settings.chooseMusic(it) })
+                Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
             }
+            if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
+                runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
             Row(Modifier.fillMaxWidth().clickable { settings.chooseGallery(!settings.galleryEnabled) }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

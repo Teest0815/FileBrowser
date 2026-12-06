@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
-package com.teest.filebrowser
+package com.teest.filebrowser.music
 
 import android.Manifest
 import android.content.Context
@@ -185,25 +185,22 @@ fun AskNotifPermission() {
     }
 }
 
-/** Opens an audio file from the file browser: the folder's audio files become the queue. */
-fun playAudioFile(ctx: Context, state: AppState, f: File) {
-    MainScope().launch {
-        MusicLib.ensureLoaded(ctx)
-        val exts = AUDIO_EXT - MIDI_EXT
-        val songs = withContext(Dispatchers.IO) {
-            val sibs = (f.parentFile?.listFiles()?.toList() ?: emptyList())
-                .filter { it.isFile && it.extension.lowercase() in exts }
-                .sortedBy { it.name.lowercase() }
-            val files = if (sibs.any { it.path == f.path }) sibs else listOf(f)
-            files.map { x ->
-                MusicLib.find(x.path) ?: if (x.path == f.path) songFromFile(x)
-                else Song(x.path, x.nameWithoutExtension, "Unbekannter Interpret", "Unbekanntes Album", 0L, 0L, 0, 0L)
-            }
+/** Plays an audio file handed over by the file browser: the folder's audio files become the queue. */
+suspend fun playAudioFile(ctx: Context, f: File) {
+    MusicLib.ensureLoaded(ctx)
+    val exts = AUDIO_EXT - MIDI_EXT
+    val songs = withContext(Dispatchers.IO) {
+        val sibs = (f.parentFile?.listFiles()?.toList() ?: emptyList())
+            .filter { it.isFile && it.extension.lowercase() in exts }
+            .sortedBy { it.name.lowercase() }
+        val files = if (sibs.any { it.path == f.path }) sibs else listOf(f)
+        files.map { x ->
+            MusicLib.find(x.path) ?: if (x.path == f.path) songFromFile(x)
+            else Song(x.path, x.nameWithoutExtension, "Unbekannter Interpret", "Unbekanntes Album", 0L, 0L, 0, 0L)
         }
-        val idx = songs.indexOfFirst { it.path == f.path }.coerceAtLeast(0)
-        MusicPlayer.play(ctx, songs, idx)
-        state.stack.add(Screen.NowPlaying)
     }
+    val idx = songs.indexOfFirst { it.path == f.path }.coerceAtLeast(0)
+    MusicPlayer.play(ctx, songs, idx)
 }
 
 // ───────────────────────── cover + colours ─────────────────────────
@@ -577,7 +574,7 @@ fun PlaylistPickerDialog(paths: List<String>, onDismiss: () -> Unit) {
 // ───────────────────────── Now Playing ─────────────────────────
 
 @Composable
-fun NowPlayingScreen(state: AppState) {
+fun NowPlayingScreen(nav: MusicNav) {
     val ctx = LocalContext.current
     val ui = rememberPlayerUi()
     val p = ui.p
@@ -596,13 +593,13 @@ fun NowPlayingScreen(state: AppState) {
     val onBg = MaterialTheme.colorScheme.onBackground
 
     // the sleep timer label counts down, so refresh it while the dialog is not open
-    BackHandler { state.pop() }
+    BackHandler { nav.closeNow() }
 
     if (ui.count == 0) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("Keine Wiedergabe", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
-            Button({ state.pop(); state.stack.add(Screen.Music) }) { Text("Musik öffnen") }
+            Button({ nav.closeNow() }) { Text("Musik öffnen") }
         }
         return
     }
@@ -707,7 +704,7 @@ fun NowPlayingScreen(state: AppState) {
         val wide = maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ state.pop() }) { Icon(Icons.Filled.KeyboardArrowDown, "Schließen", Modifier.size(32.dp)) }
+                IconButton({ nav.closeNow() }) { Icon(Icons.Filled.KeyboardArrowDown, "Schließen", Modifier.size(32.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Wiedergabe", style = MaterialTheme.typography.labelLarge, color = onBg.copy(alpha = 0.7f))
                     if (ui.album.isNotEmpty()) Text(ui.album, style = MaterialTheme.typography.bodySmall, color = onBg.copy(alpha = 0.7f), maxLines = 1,
@@ -720,10 +717,10 @@ fun NowPlayingScreen(state: AppState) {
                             leadingIcon = { Icon(Icons.Filled.Speed, null) })
                         DropdownMenuItem({ Text("Zur Playlist hinzufügen") }, { menu = false; dialog = "addlist" },
                             leadingIcon = { Icon(Icons.Filled.PlaylistAdd, null) })
-                        DropdownMenuItem({ Text("Musikbibliothek") }, { menu = false; state.stack.add(Screen.Music) },
+                        DropdownMenuItem({ Text("Musikbibliothek") }, { menu = false; nav.closeNow() },
                             leadingIcon = { Icon(Icons.Filled.MusicNote, null) })
                         DropdownMenuItem({ Text("Wiedergabe beenden") }, {
-                            menu = false; p.stop(); p.clearMediaItems(); state.pop()
+                            menu = false; p.stop(); p.clearMediaItems(); nav.closeNow()
                         }, leadingIcon = { Icon(Icons.Filled.Close, null) })
                     }
                 }
@@ -901,7 +898,7 @@ private fun PlCard(icon: androidx.compose.ui.graphics.vector.ImageVector, name: 
 }
 
 @Composable
-fun MusicScreen(state: AppState) {
+fun MusicScreen(nav: MusicNav) {
     val ctx = LocalContext.current
     val ui = rememberPlayerUi()
     val scope = rememberCoroutineScope()
@@ -944,7 +941,7 @@ fun MusicScreen(state: AppState) {
                 },
                 navigationIcon = {
                     IconButton({
-                        if (searching) { searching = false; query = "" } else if (detail != null) detail = null else state.pop()
+                        if (searching) { searching = false; query = "" } else if (detail != null) detail = null else nav.exit()
                     }) { Icon(Icons.Filled.ArrowBack, "Zurück") }
                 },
                 actions = {
@@ -953,10 +950,6 @@ fun MusicScreen(state: AppState) {
                     if (detail == null && !searching) Box {
                         IconButton({ moreMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
                         DropdownMenu(moreMenu, { moreMenu = false }) {
-                            if (!ExternalMedia.enabled(ctx)) DropdownMenuItem({ Text("Medien anderer Apps anzeigen …") }, {
-                                moreMenu = false
-                                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            }, leadingIcon = { Icon(Icons.Filled.MusicNote, null) })
                             DropdownMenuItem({ Text("Neue Playlist") }, { moreMenu = false; newList = true }, leadingIcon = { Icon(Icons.Filled.Add, null) })
                             DropdownMenuItem({ Text("Bibliothek neu laden") }, {
                                 moreMenu = false
@@ -969,6 +962,7 @@ fun MusicScreen(state: AppState) {
         },
         bottomBar = {
             Column {
+                if (ui.count > 0) SwipeDownDismiss({ MusicPlayer.stopAll() }) { MiniPlayer(ui) { nav.showNow = true } }
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         },

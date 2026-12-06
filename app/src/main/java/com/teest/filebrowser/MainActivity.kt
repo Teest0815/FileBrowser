@@ -95,8 +95,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Gallery : Screen
     data object GallerySettings : Screen
-    data object Music : Screen
-    data object NowPlaying : Screen
+    data object Plugins : Screen
     data class Share(val files: List<File>, val receiveDir: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
@@ -199,7 +198,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.action == ACTION_OPEN_MUSIC) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -228,7 +227,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY || intent.action == ACTION_OPEN_MUSIC) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY) incoming = intent
     }
 }
 
@@ -326,12 +325,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (i.action == ACTION_OPEN_MUSIC && settings.musicEnabled) {
-            state.stack.clear(); state.selected.clear(); state.tab = 0
-            state.stack.add(Screen.Music)
-            if (MusicPlayer.get(ctx).mediaItemCount > 0) state.stack.add(Screen.NowPlaying)
-            state.shortcutOpen = false; state.fromExternal = true
-        } else if (i.action == ACTION_OPEN_GALLERY) {
+        if (i.action == ACTION_OPEN_GALLERY) {
             state.stack.clear(); state.selected.clear(); state.tab = 0
             state.stack.add(Screen.Gallery)
             state.shortcutOpen = false; state.fromExternal = true
@@ -431,10 +425,13 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
                     scope.launch { drawerState.close() }
                 }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
-                if (settings.musicEnabled) NavigationDrawerItem({ Text("Musik") }, top == Screen.Music || top == Screen.NowPlaying, {
-                    state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Music)
-                    scope.launch { drawerState.close() }
-                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.MusicNote, null) })
+                val pluginRev = PluginHost.rev
+                PLUGINS.filter { it.inDrawer && PluginHost.installed(ctx, it.pkg) }.forEach { p ->
+                    NavigationDrawerItem({ Text(p.name) }, false, {
+                        scope.launch { drawerState.close() }
+                        PluginHost.open(ctx, p)
+                    }, Modifier.padding(horizontal = 12.dp), icon = { Icon(p.icon, null) })
+                }
                 NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
                     state.selected.clear(); state.stack.clear()
                     state.stack.add(Screen.Share(emptyList(), android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))
@@ -453,17 +450,18 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
             return@ModalNavigationDrawer
         }
-        val mui = if (MusicPlayer.started && settings.musicEnabled) rememberPlayerUi() else null
         DisposableEffect(Unit) {
             val lc = (ctx.findActivity() as? androidx.activity.ComponentActivity)?.lifecycle
-            val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && settings.musicEnabled) ExternalMedia.start(ctx) }
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    PluginHost.rev++
+                    if (settings.mediaBar) ExternalMedia.start(ctx)
+                }
+            }
             lc?.addObserver(obs)
             onDispose { lc?.removeObserver(obs) }
         }
-        val ownMini = mui != null && mui.count > 0 && !(ExternalMedia.active && ExternalMedia.playing && !mui.playing)
-        val extMini = settings.musicEnabled && !ownMini && ExternalMedia.active
-        val hideBar = top == Screen.NowPlaying || top is Screen.MediaView
-        val showMini = (ownMini || extMini) && !hideBar
+        val showMini = settings.mediaBar && ExternalMedia.active && top !is Screen.MediaView
         Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = dest,
@@ -503,8 +501,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     Screen.Settings -> SettingsScreen(state, recents)
                     Screen.Gallery -> GalleryScreen(state)
                     Screen.GallerySettings -> GallerySettingsScreen(state)
-                    Screen.Music -> MusicScreen(state)
-                    Screen.NowPlaying -> NowPlayingScreen(state)
+                    Screen.Plugins -> PluginsScreen(state)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
@@ -514,8 +511,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             }
         }
         if (showMini) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (top == null && state.tab == 1) 88.dp else 8.dp)) {
-            if (ownMini && mui != null) SwipeDownDismiss({ MusicPlayer.stopAll() }) { MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) } }
-            else SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
+            SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
         }
         }
     }
@@ -537,7 +533,7 @@ fun openFile(
         }
         Kind.Pdf -> state.stack.add(Screen.PdfView(f))
         Kind.Text -> state.stack.add(Screen.TextView(f))
-        Kind.Media -> if (state.settings.musicEnabled && f.ext in (AUDIO_EXT - MIDI_EXT)) playAudioFile(ctx, state, f) else state.stack.add(Screen.MediaView(f))
+        Kind.Media -> if (f.ext in (AUDIO_EXT - MIDI_EXT) && PluginHost.playAudio(ctx, f)) Unit else state.stack.add(Screen.MediaView(f))
         Kind.Archive -> state.stack.add(Screen.ArchiveView(f))
         Kind.Stl -> state.stack.add(Screen.StlView(f))
         Kind.Apk -> installApk(ctx, f)

@@ -68,7 +68,7 @@ class Updater(private val ctx: Context) {
         val assets = j.getJSONArray("assets")
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            if (a.getString("name").endsWith(".apk"))
+            if (a.getString("name") == "FileBrowser.apk")
                 return UpdateInfo(ver, tag, j.optString("body"), a.getString("browser_download_url"), a.optLong("size"))
         }
         return null

@@ -1,4 +1,4 @@
-package com.teest.filebrowser
+package com.teest.filebrowser.music
 
 import android.app.PendingIntent
 import android.content.Context
@@ -287,7 +287,7 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_MUSIC).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, 0, Intent(this, MusicActivity::class.java).setAction(ACTION_OPEN_MUSIC).putExtra("now", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(this, MusicPlayer.get(this)).setBitmapLoader(CoverBitmapLoader()).setSessionActivity(open).build()
@@ -307,4 +307,4 @@ class MusicService : MediaSessionService() {
     }
 }
 
-const val ACTION_OPEN_MUSIC = "com.teest.filebrowser.OPEN_MUSIC"
+const val ACTION_OPEN_MUSIC = "com.teest.filebrowser.music.OPEN_NOW"

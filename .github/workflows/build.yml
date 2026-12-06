@@ -47,17 +47,21 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --stacktrace
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk FileBrowser.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk FileBrowser.apk
+          cp plugin-music/build/outputs/apk/release/plugin-music-release.apk Plugin-Musik.apk
       - uses: actions/upload-artifact@v4
         with:
           name: FileBrowser-apk
-          path: FileBrowser.apk
+          path: |
+            FileBrowser.apk
+            Plugin-Musik.apk
       - name: Publish as GitHub Release (easy download on the phone)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.${{ github.run_number }}" FileBrowser.apk \
+          gh release create "v1.${{ github.run_number }}" FileBrowser.apk Plugin-Musik.apk \
             --title "FileBrowser 1.${{ github.run_number }}" \
-            --notes "Installs over the previous version (same signing key)." \
+            --notes "FileBrowser.apk = die App. Plugin-*.apk = Plugins (werden im Plugin-Store der App installiert). Alles installiert sich über die Vorversion (gleiche Signatur)." \
             --target "${{ github.sha }}"

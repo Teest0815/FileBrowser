@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "FileBrowser"
-include(":app")
+include(":app", ":plugin-music")
