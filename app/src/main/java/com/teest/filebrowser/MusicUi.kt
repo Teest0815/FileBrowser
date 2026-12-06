@@ -27,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -848,7 +849,7 @@ fun SwipeDownDismiss(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier.graphicsLayer { translationY = off.value; alpha = 1f - (off.value / 260f).coerceIn(0f, 1f) }
             .pointerInput(Unit) {
-                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                detectVerticalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (off.value > 80f) { off.animateTo(500f, tween(140)); onDismiss(); off.snapTo(0f) }
