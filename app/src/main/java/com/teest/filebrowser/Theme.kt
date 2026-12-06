@@ -66,8 +66,6 @@ private fun standard(dark: Boolean, accent: Color): ColorScheme =
         surfaceContainerHigh = Color(0xFFE9EDF5), surfaceContainerHighest = Color(0xFFE2E7F0),
     )
 
-private val NothingRed = Color(0xFFD71921)
-
 /** White (black in dark mode) with one freely chosen accent colour, red by default. */
 private fun nothing(dark: Boolean, accent: Color): ColorScheme {
     val on = if (accent.luminance() > 0.55f) Color.Black else Color.White

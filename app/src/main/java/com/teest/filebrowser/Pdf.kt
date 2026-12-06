@@ -210,9 +210,6 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
     suspend fun widgets(i: Int, values: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>): List<FormWidget> =
         mutex.withLock { box()?.let { readFormWidgets(it, i, values) } ?: emptyList() }
 
-    suspend fun saveForm(values: Map<String, String>, out: File, sizes: Map<String, Float>, fonts: Map<String, Int>, bold: Map<String, Boolean>, italic: Map<String, Boolean>): Boolean =
-        mutex.withLock { box()?.let { saveFormCopy(it, values, out, sizes, fonts, bold, italic) } ?: false }
-
     fun close() {
         runCatching { renderer.close() }; runCatching { pfd.close() }; runCatching { boxDoc?.close() }
     }

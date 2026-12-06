@@ -1,0 +1,16 @@
+# Baseline profile: classes/methods used at startup and while scrolling are compiled ahead of time
+HSPLcom/teest/filebrowser/MainActivity;->*(**)**
+HSPLcom/teest/filebrowser/MainActivityKt;->*(**)**
+HSPLcom/teest/filebrowser/FilesApp;->*(**)**
+HSPLcom/teest/filebrowser/AppState;->*(**)**
+HSPLcom/teest/filebrowser/SettingsStore;->*(**)**
+HSPLcom/teest/filebrowser/BrowserKt;->*(**)**
+HSPLcom/teest/filebrowser/CommonKt;->*(**)**
+HSPLcom/teest/filebrowser/ScreensKt;->*(**)**
+HSPLcom/teest/filebrowser/SearchKt;->*(**)**
+HSPLcom/teest/filebrowser/FilesKt;->*(**)**
+HSPLcom/teest/filebrowser/ThemeKt;->*(**)**
+HSPLcom/teest/filebrowser/ViewersKt;->*(**)**
+HSPLcom/teest/filebrowser/PdfKt;->*(**)**
+HSPLcom/teest/filebrowser/AudioCoverFetcher;->*(**)**
+Lcom/teest/filebrowser/**;

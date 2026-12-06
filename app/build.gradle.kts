@@ -18,6 +18,8 @@ android {
         versionName = "1.$run"
         // only German and English strings of the libraries are kept
         resourceConfigurations += listOf("de", "en")
+        // modern phones are all 64-bit ARM; the old 32-bit / x86 native libraries only add size
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // One fixed key for every official build -> new versions install over old ones without uninstalling.
@@ -79,6 +81,7 @@ dependencies {
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1") // compiles the baseline profile on install
     // archives: tar, gz, bz2, Z, 7z (+xz for LZMA) and rar
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
