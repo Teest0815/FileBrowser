@@ -2,10 +2,20 @@
 
 package com.teest.filebrowser
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,10 +27,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.teest.filebrowser.pluginapi.HostApi
+import com.teest.filebrowser.pluginapi.PluginEntry
+import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -28,10 +44,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A plugin is a small separate APK (same signing key) that the file browser starts through an intent. */
+/** A plugin is add-on code (an APK that is never installed) which the app loads into its own process. */
 class PluginInfo(
     val id: String, val name: String, val description: String,
-    val pkg: String, val asset: String, val icon: ImageVector, val inDrawer: Boolean = true,
+    val pkg: String, val asset: String, val entryClass: String, val icon: ImageVector, val inDrawer: Boolean = true,
 )
 
 val PLUGINS: List<PluginInfo> = listOf(
@@ -39,32 +55,223 @@ val PLUGINS: List<PluginInfo> = listOf(
         "music", "Musik-Player",
         "Bibliothek mit Alben, Ordnern und Playlists, Player im Pixel-Stil, Warteschlange, Songtext, Equalizer und Einschlaf-Timer. " +
             "Audiodateien aus dem Dateibrowser öffnen dann hier.",
-        "com.teest.filebrowser.music", "Plugin-Musik.apk", androidx.compose.material.icons.Icons.Filled.MusicNote,
+        "com.teest.filebrowser.music", "Plugin-Musik.apk", "com.teest.filebrowser.music.Entry", Icons.Filled.MusicNote,
     ),
 )
 
-const val PLUGIN_ACTION = "com.teest.filebrowser.plugin.OPEN"
+/** Plugin classes first, except for the system and the shared API, which must be the app's. */
+class PluginClassLoader(apk: String, optDir: String, parent: ClassLoader) : DexClassLoader(apk, optDir, null, parent) {
+    private val shared = arrayOf("java.", "javax.", "android.", "dalvik.", "libcore.", "sun.", "com.teest.filebrowser.pluginapi.")
 
-object PluginHost {
-    /** Bumped whenever the app comes back to the front, so installed/removed plugins show up. */
+    override fun loadClass(name: String, resolve: Boolean): Class<*> {
+        if (shared.any { name.startsWith(it) }) return super.loadClass(name, resolve)
+        synchronized(getClassLoadingLock(name)) {
+            findLoadedClass(name)?.let { return it }
+            try { return findClass(name) } catch (_: ClassNotFoundException) { }
+            return super.loadClass(name, resolve)
+        }
+    }
+}
+
+private class Loaded(val entry: PluginEntry, val res: Resources, val version: Int)
+
+object PluginManager {
+    /** Bumped when plugins are installed/removed, so lists update. */
     var rev by mutableIntStateOf(0)
+    var restartNeeded by mutableStateOf(false)
+    /** Colors of the app theme, handed to the plugin UI. */
+    @Volatile var colors: IntArray = IntArray(0)
+    var closeAction: (() -> Unit)? = null
+    var activity: android.app.Activity? = null
+    /** What the loaded plugins currently play (for the floating bar). */
+    var now by mutableStateOf<Bundle?>(null)
+    var nowId by mutableStateOf<String?>(null)
 
-    fun versionOf(ctx: Context, pkg: String): Int? = runCatching {
-        @Suppress("DEPRECATION") ctx.packageManager.getPackageInfo(pkg, 0).longVersionCode.toInt()
+    private val loaded = HashMap<String, Loaded>()
+    private val failed = HashSet<String>()
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "plugins").apply { mkdirs() }
+    fun fileOf(ctx: Context, id: String) = File(dir(ctx), "$id.apk")
+    fun info(id: String) = PLUGINS.firstOrNull { it.id == id }
+
+    @Suppress("DEPRECATION")
+    private fun signers(pi: android.content.pm.PackageInfo) = pi.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+
+    /** Version of a valid plugin APK, or null if the file is missing or not signed with the app's key / wrong package. */
+    @Suppress("DEPRECATION")
+    fun verify(ctx: Context, f: File, p: PluginInfo): Int? = runCatching {
+        val pm = ctx.packageManager
+        val pi = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return null
+        if (pi.packageName != p.pkg) return null
+        val own = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val a = signers(pi); val b = signers(own)
+        if (a.isEmpty() || a != b) return null
+        pi.longVersionCode.toInt()
     }.getOrNull()
 
-    fun installed(ctx: Context, pkg: String) = versionOf(ctx, pkg) != null
-
-    fun open(ctx: Context, p: PluginInfo, extras: Intent.() -> Unit = {}): Boolean {
-        val i = Intent(PLUGIN_ACTION).setPackage(p.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(extras)
-        return runCatching { ctx.startActivity(i); true }.getOrDefault(false)
+    fun versionOf(ctx: Context, id: String): Int? {
+        val p = info(id) ?: return null
+        val f = fileOf(ctx, id)
+        if (!f.exists()) return null
+        loaded[id]?.let { if (it.version > 0) return it.version }
+        return verify(ctx, f, p)
     }
 
-    /** Hands an audio file to the music plugin; false if it is not installed. */
-    fun playAudio(ctx: Context, f: File): Boolean {
-        val p = PLUGINS.first { it.id == "music" }
-        if (!installed(ctx, p.pkg)) return false
-        return open(ctx, p) { putExtra("path", f.path) }
+    fun installed(ctx: Context, id: String) = fileOf(ctx, id).exists()
+
+    fun isLoaded(id: String) = loaded.containsKey(id)
+
+    @Suppress("DEPRECATION")
+    fun entry(ctx: Context, id: String): PluginEntry? {
+        loaded[id]?.let { return it.entry }
+        if (id in failed) return null
+        val p = info(id) ?: return null
+        val f = fileOf(ctx, id)
+        val v = verify(ctx, f, p)
+        if (v == null) { failed.add(id); return null }
+        return runCatching {
+            val app = ctx.applicationContext
+            val pm = app.packageManager
+            val ai = pm.getPackageArchiveInfo(f.path, 0)!!.applicationInfo!!
+            ai.sourceDir = f.path; ai.publicSourceDir = f.path
+            val res = pm.getResourcesForApplication(ai)
+            res.updateConfiguration(app.resources.configuration, app.resources.displayMetrics)
+            val opt = File(app.codeCacheDir, "plugin-$id").apply { mkdirs() }
+            val cl = PluginClassLoader(f.path, opt.path, PluginManager::class.java.classLoader!!)
+            val e = cl.loadClass(p.entryClass).getDeclaredConstructor().newInstance() as PluginEntry
+            e.attach(app, HostImpl(app, id, res))
+            loaded[id] = Loaded(e, res, v)
+            e
+        }.onFailure { failed.add(id) }.getOrNull()
+    }
+
+    /** Called when the app starts: bring plugins that keep running (music) up so the bar knows about them. */
+    fun poll(ctx: Context) {
+        var best: Bundle? = null; var bid: String? = null
+        for ((id, l) in loaded) {
+            val n = runCatching { l.entry.nowPlaying() }.getOrNull() ?: continue
+            if (n.getString("title").isNullOrEmpty()) continue
+            if (best == null || n.getBoolean("playing")) { best = n; bid = id }
+        }
+        now = best; nowId = bid
+    }
+
+    fun request(ctx: Context, id: String, extras: Bundle): Boolean {
+        val e = entry(ctx, id) ?: return false
+        return runCatching { e.onRequest(extras); true }.getOrDefault(false)
+    }
+
+    fun control(id: String, cmd: String) { loaded[id]?.let { runCatching { it.entry.control(cmd) } } }
+
+    fun service(id: String) = loaded[id]?.entry
+
+    fun install(ctx: Context, id: String, downloaded: File): Boolean {
+        val p = info(id) ?: return false
+        if (verify(ctx, downloaded, p) == null) return false
+        val target = fileOf(ctx, id)
+        if (target.exists()) { target.setWritable(true); target.delete() }
+        downloaded.copyTo(target, overwrite = true)
+        target.setReadOnly()   // Android 14+ refuses to load writable code files
+        if (isLoaded(id)) restartNeeded = true else failed.remove(id)
+        rev++
+        return true
+    }
+
+    fun remove(ctx: Context, id: String) {
+        val f = fileOf(ctx, id)
+        f.setWritable(true); f.delete()
+        File(ctx.codeCacheDir, "plugin-$id").deleteRecursively()
+        if (isLoaded(id)) restartNeeded = true
+        failed.remove(id)
+        rev++
+    }
+
+    fun restart(ctx: Context) {
+        val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        if (i != null) {
+            val pi = android.app.PendingIntent.getActivity(ctx, 0, i, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT)
+            ctx.getSystemService(android.app.AlarmManager::class.java).set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 300, pi)
+        }
+        Runtime.getRuntime().exit(0)
+    }
+}
+
+private class HostImpl(private val app: Context, private val id: String, private val res: Resources) : HostApi {
+    override fun pluginResources(): Resources = res
+    override fun colors(): IntArray = PluginManager.colors
+    override fun close() { PluginManager.closeAction?.invoke() }
+    override fun serviceIntent(): Intent = Intent(app, PluginService::class.java).putExtra("id", id)
+    override fun toast(message: String) { toast(app, message) }
+    override fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val a = PluginManager.activity ?: return
+        a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
+    }
+}
+
+/** Generic foreground service: runs for the plugin that asked for it (music playback, notification). */
+class PluginService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("plugin", "Plugins", NotificationManager.IMPORTANCE_LOW))
+        // must call startForeground quickly, even if the plugin then fails
+        val n = Notification.Builder(this, "plugin").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(getString(R.string.app_name)).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(4711, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(4711, n)
+        val e = intent?.getStringExtra("id")?.let { PluginManager.entry(this, it) }
+        if (e == null) { stopSelf(); return START_NOT_STICKY }
+        return runCatching { e.onServiceCommand(this, intent) }.getOrElse { stopSelf(); START_NOT_STICKY }
+    }
+
+    override fun onDestroy() {
+        PLUGINS.forEach { PluginManager.service(it.id)?.let { e -> runCatching { e.onServiceDestroy(this) } } }
+        super.onDestroy()
+    }
+}
+
+/** Shows a plugin's own UI inside the app. */
+@Composable
+fun PluginScreen(state: AppState, id: String) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    PluginManager.colors = remember(cs) {
+        intArrayOf(
+            cs.background, cs.onBackground, cs.surface, cs.onSurface, cs.surfaceVariant, cs.onSurfaceVariant,
+            cs.primary, cs.onPrimary, cs.primaryContainer, cs.onPrimaryContainer, cs.secondary, cs.onSecondary,
+            cs.secondaryContainer, cs.onSecondaryContainer, cs.error, cs.outline, cs.surfaceContainerHigh,
+        ).map { it.toArgb() }.toIntArray()
+    }
+    val entry = remember(id) { PluginManager.entry(ctx, id) }
+    if (entry == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Text("Das Plugin konnte nicht geladen werden.", style = MaterialTheme.typography.titleMedium)
+                Text("Installiere es im Plugin-Store neu.", Modifier.padding(top = 8.dp))
+                Button({ state.pop() }, Modifier.padding(top = 16.dp)) { Text("Zurück") }
+            }
+        }
+        return
+    }
+    DisposableEffect(id) {
+        PluginManager.closeAction = { state.pop() }
+        onDispose { PluginManager.closeAction = null }
+    }
+    BackHandler { if (!entry.onBack()) state.pop() }
+    AndroidView(
+        factory = { c -> entry.createView(c) },
+        onRelease = { v -> runCatching { entry.disposeView(v) } },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+/** Keeps the floating bar's data fresh. */
+@Composable
+fun PluginPolling() {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        while (true) { PluginManager.poll(ctx); delay(700) }
     }
 }
 
@@ -114,7 +321,7 @@ fun PluginsScreen(state: AppState) {
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
-    val rev = PluginHost.rev
+    val rev = PluginManager.rev
 
     fun load() {
         scope.launch {
@@ -129,22 +336,16 @@ fun PluginsScreen(state: AppState) {
 
     fun install(p: PluginInfo) {
         val a = release?.assets?.get(p.asset) ?: return
-        if (!ctx.packageManager.canRequestPackageInstalls()) {
-            toast(ctx, "Bitte erlaube dieser App, Apps zu installieren, und tippe dann erneut.")
-            runCatching {
-                ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            return
-        }
         scope.launch {
             busy = p.id; progress = 0f
-            val f = runCatching { withContext(Dispatchers.IO) { downloadApk(ctx, a.first, p.asset, a.second) { progress = it } } }.getOrNull()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = downloadApk(ctx, a.first, p.asset, a.second) { progress = it }
+                    try { PluginManager.install(ctx, p.id, f) } finally { f.delete() }
+                }.getOrDefault(false)
+            }
             busy = null
-            if (f == null) { toast(ctx, "Download fehlgeschlagen."); return@launch }
-            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(ctx, f), "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { ctx.startActivity(i) }
+            if (!ok) toast(ctx, "Installation fehlgeschlagen.")
         }
     }
 
@@ -159,14 +360,21 @@ fun PluginsScreen(state: AppState) {
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text(
-                    "Plugins sind kleine Zusatz-Apps. Sie werden hier geladen, installiert und aktualisiert und öffnen sich aus diesem Dateibrowser.",
+                    "Plugins sind Zusatzfunktionen der App. Sie werden hier geladen und direkt in den Dateibrowser eingebunden – es wird keine zweite App installiert.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
                 error?.let { Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error) }
+                if (PluginManager.restartNeeded) Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Neustart nötig, damit die Änderung wirkt.", Modifier.weight(1f))
+                        Button({ PluginManager.restart(ctx) }) { Text("Neu starten") }
+                    }
+                }
             }
             items(PLUGINS) { p ->
-                val ver = remember(rev) { PluginHost.versionOf(ctx, p.pkg) }
+                val ver = remember(rev) { PluginManager.versionOf(ctx, p.id) }
+                val isInstalled = remember(rev) { PluginManager.installed(ctx, p.id) }
                 val avail = release?.assets?.get(p.asset)
                 val latest = release?.version
                 val update = ver != null && latest != null && ver < latest && avail != null
@@ -178,7 +386,7 @@ fun PluginsScreen(state: AppState) {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     when {
-                                        ver == null -> "Nicht installiert"
+                                        !isInstalled -> "Nicht installiert"
                                         update -> "Installiert · Update verfügbar"
                                         else -> "Installiert · aktuell"
                                     },
@@ -194,19 +402,15 @@ fun PluginsScreen(state: AppState) {
                         )
                         if (busy == p.id) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 12.dp))
                         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (ver == null) {
+                            if (!isInstalled) {
                                 Button({ install(p) }, enabled = avail != null && busy == null) { Text("Installieren") }
                             } else {
                                 if (update) Button({ install(p) }, enabled = busy == null) { Text("Aktualisieren") }
-                                OutlinedButton({ PluginHost.open(ctx, p) }) { Text("Öffnen") }
-                                TextButton({
-                                    runCatching {
-                                        ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${p.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }
-                                }) { Text("Entfernen") }
+                                OutlinedButton({ state.selected.clear(); state.stack.add(Screen.PluginView(p.id)) }) { Text("Öffnen") }
+                                TextButton({ PluginManager.remove(ctx, p.id) }) { Text("Entfernen") }
                             }
                         }
-                        if (avail == null && !loading && error == null && ver == null)
+                        if (avail == null && !loading && error == null && !isInstalled)
                             Text("In der neuesten Version ist dieses Plugin nicht enthalten.", Modifier.padding(top = 8.dp),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }

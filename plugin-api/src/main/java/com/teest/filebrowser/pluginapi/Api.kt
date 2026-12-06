@@ -1,0 +1,59 @@
+package com.teest.filebrowser.pluginapi
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.res.Resources
+import android.os.Bundle
+import android.view.View
+
+/*
+ * The only contract between the app and a plugin. It uses nothing but Android / Java types, because the
+ * plugin brings its own copy of Kotlin, Compose and the other libraries (it is loaded with its own class loader).
+ */
+
+/** What the app offers to a plugin. */
+interface HostApi {
+    /** Resources (strings, drawables of the plugin's libraries) from the plugin's own APK. */
+    fun pluginResources(): Resources
+
+    /** Colours of the app theme as ARGB ints: background, onBackground, surface, onSurface, surfaceVariant, onSurfaceVariant,
+     *  primary, onPrimary, primaryContainer, onPrimaryContainer, secondary, onSecondary, secondaryContainer, onSecondaryContainer,
+     *  error, outline, surfaceContainerHigh. */
+    fun colors(): IntArray
+
+    /** Leave the plugin screen. */
+    fun close()
+
+    /** Intent that starts the app's foreground service, which hands control to the plugin ([PluginEntry.onServiceCommand]). */
+    fun serviceIntent(): Intent
+
+    fun toast(message: String)
+
+    /** Asks for the notification permission once (needed for playback controls). */
+    fun requestNotificationPermission()
+}
+
+/** Implemented by the plugin; the app creates it through reflection. */
+interface PluginEntry {
+    fun attach(app: Context, host: HostApi)
+
+    /** The plugin's screen. */
+    fun createView(context: Context): View
+    fun disposeView(view: View)
+
+    /** Back button: true if the plugin handled it. */
+    fun onBack(): Boolean
+
+    /** A request from the app, e.g. `path` = an audio file to play, `now` = show the player. */
+    fun onRequest(extras: Bundle)
+
+    /** For the floating media bar of the app: title, artist, playing, art (Bitmap) - or null if nothing plays. */
+    fun nowPlaying(): Bundle?
+
+    /** "toggle", "next", "prev", "stop" from the floating media bar. */
+    fun control(command: String)
+
+    fun onServiceCommand(service: Service, intent: Intent?): Int
+    fun onServiceDestroy(service: Service)
+}

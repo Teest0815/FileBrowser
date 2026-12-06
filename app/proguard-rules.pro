@@ -28,3 +28,6 @@
 # LAME (JNI)
 -keep class com.naman14.androidlame.** { *; }
 -dontwarn com.naman14.androidlame.**
+
+# plugin API is implemented by dynamically loaded plugins
+-keep class com.teest.filebrowser.pluginapi.** { *; }

@@ -107,26 +107,34 @@ object ExternalMedia {
 }
 
 @Composable
-fun ExternalMiniPlayer() {
+fun ExternalMiniPlayer() = MiniBar(
+    ExternalMedia.title, ExternalMedia.artist, ExternalMedia.art, ExternalMedia.playing,
+    { ExternalMedia.open() }, { ExternalMedia.prev() }, { ExternalMedia.toggle() }, { ExternalMedia.next() },
+)
+
+@Composable
+fun MiniBar(
+    title: String, artist: String, art: Bitmap?, playing: Boolean,
+    onOpen: () -> Unit, onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit,
+) {
     Surface(
-        onClick = { ExternalMedia.open() }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+        onClick = onOpen, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                val b = ExternalMedia.art
-                if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (art != null) Image(art.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Icon(Icons.Filled.MusicNote, null)
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(ExternalMedia.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                Text(ExternalMedia.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton({ ExternalMedia.prev() }) { Icon(Icons.Filled.SkipPrevious, "Zurück") }
-            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { ExternalMedia.toggle() }, contentAlignment = Alignment.Center) {
-                Icon(if (ExternalMedia.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", tint = MaterialTheme.colorScheme.onPrimary)
+            IconButton(onPrev) { Icon(Icons.Filled.SkipPrevious, "Zurück") }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable { onToggle() }, contentAlignment = Alignment.Center) {
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Wiedergabe", tint = MaterialTheme.colorScheme.onPrimary)
             }
-            IconButton({ ExternalMedia.next() }) { Icon(Icons.Filled.SkipNext, "Weiter") }
+            IconButton(onNext) { Icon(Icons.Filled.SkipNext, "Weiter") }
         }
     }
 }

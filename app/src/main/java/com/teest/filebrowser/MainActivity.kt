@@ -96,6 +96,7 @@ sealed interface Screen {
     data object Gallery : Screen
     data object GallerySettings : Screen
     data object Plugins : Screen
+    data class PluginView(val id: String) : Screen
     data class Share(val files: List<File>, val receiveDir: File) : Screen
     data class FilePicker(val tool: ConvertTool) : Screen
     data object FolderPicker : Screen
@@ -196,9 +197,10 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PluginManager.activity = this
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.hasExtra("openPlugin") == true) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -227,7 +229,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY || intent.hasExtra("openPlugin")) incoming = intent
     }
 }
 
@@ -325,7 +327,15 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (i.action == ACTION_OPEN_GALLERY) {
+        if (i.hasExtra("openPlugin")) {
+            val pid = i.getStringExtra("openPlugin") ?: ""
+            state.stack.clear(); state.selected.clear(); state.tab = 0
+            if (PluginManager.entry(ctx, pid) != null) {
+                PluginManager.request(ctx, pid, android.os.Bundle().apply { putBoolean("now", true) })
+                state.stack.add(Screen.PluginView(pid))
+            }
+            state.shortcutOpen = false; state.fromExternal = false
+        } else if (i.action == ACTION_OPEN_GALLERY) {
             state.stack.clear(); state.selected.clear(); state.tab = 0
             state.stack.add(Screen.Gallery)
             state.shortcutOpen = false; state.fromExternal = true
@@ -425,11 +435,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
                     scope.launch { drawerState.close() }
                 }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
-                val pluginRev = PluginHost.rev
-                PLUGINS.filter { it.inDrawer && PluginHost.installed(ctx, it.pkg) }.forEach { p ->
-                    NavigationDrawerItem({ Text(p.name) }, false, {
+                val pluginRev = PluginManager.rev
+                PLUGINS.filter { it.inDrawer && PluginManager.installed(ctx, it.id) }.forEach { p ->
+                    NavigationDrawerItem({ Text(p.name) }, top == Screen.PluginView(p.id), {
+                        state.selected.clear(); state.stack.clear(); state.stack.add(Screen.PluginView(p.id))
                         scope.launch { drawerState.close() }
-                        PluginHost.open(ctx, p)
                     }, Modifier.padding(horizontal = 12.dp), icon = { Icon(p.icon, null) })
                 }
                 NavigationDrawerItem({ Text("Per WLAN senden / empfangen") }, top is Screen.Share, {
@@ -454,14 +464,15 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             val lc = (ctx.findActivity() as? androidx.activity.ComponentActivity)?.lifecycle
             val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
                 if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                    PluginHost.rev++
                     if (settings.mediaBar) ExternalMedia.start(ctx)
                 }
             }
             lc?.addObserver(obs)
             onDispose { lc?.removeObserver(obs) }
         }
-        val showMini = settings.mediaBar && ExternalMedia.active && top !is Screen.MediaView
+        val pluginNow = PluginManager.now
+        PluginPolling()
+        val showMini = settings.mediaBar && top !is Screen.MediaView && top !is Screen.PluginView && (pluginNow != null || ExternalMedia.active)
         Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = dest,
@@ -502,6 +513,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     Screen.Gallery -> GalleryScreen(state)
                     Screen.GallerySettings -> GallerySettingsScreen(state)
                     Screen.Plugins -> PluginsScreen(state)
+                    is Screen.PluginView -> PluginScreen(state, s.id)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
@@ -511,7 +523,21 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             }
         }
         if (showMini) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (top == null && state.tab == 1) 88.dp else 8.dp)) {
-            SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
+            if (pluginNow != null) {
+                val pid = PluginManager.nowId ?: ""
+                SwipeDownDismiss({ PluginManager.control(pid, "stop"); PluginManager.now = null }) {
+                    @Suppress("DEPRECATION")
+                    MiniBar(
+                        pluginNow.getString("title") ?: "", pluginNow.getString("artist") ?: "",
+                        pluginNow.getParcelable<android.graphics.Bitmap>("art"), pluginNow.getBoolean("playing"),
+                        {
+                            PluginManager.request(ctx, pid, android.os.Bundle().apply { putBoolean("now", true) })
+                            state.selected.clear(); state.stack.add(Screen.PluginView(pid))
+                        },
+                        { PluginManager.control(pid, "prev") }, { PluginManager.control(pid, "toggle") }, { PluginManager.control(pid, "next") },
+                    )
+                }
+            } else SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
         }
         }
     }
@@ -533,7 +559,7 @@ fun openFile(
         }
         Kind.Pdf -> state.stack.add(Screen.PdfView(f))
         Kind.Text -> state.stack.add(Screen.TextView(f))
-        Kind.Media -> if (f.ext in (AUDIO_EXT - MIDI_EXT) && PluginHost.playAudio(ctx, f)) Unit else state.stack.add(Screen.MediaView(f))
+        Kind.Media -> if (f.ext in (AUDIO_EXT - MIDI_EXT) && PluginManager.request(ctx, "music", android.os.Bundle().apply { putString("path", f.path) })) state.stack.add(Screen.PluginView("music")) else state.stack.add(Screen.MediaView(f))
         Kind.Archive -> state.stack.add(Screen.ArchiveView(f))
         Kind.Stl -> state.stack.add(Screen.StlView(f))
         Kind.Apk -> installApk(ctx, f)

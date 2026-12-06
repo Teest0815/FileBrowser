@@ -67,6 +67,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-session:1.4.1")
-    implementation("com.google.guava:guava:33.2.1-android")
+    compileOnly(project(":plugin-api"))
 }

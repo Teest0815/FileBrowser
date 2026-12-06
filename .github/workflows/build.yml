@@ -63,5 +63,5 @@ jobs:
         run: |
           gh release create "v1.${{ github.run_number }}" FileBrowser.apk Plugin-Musik.apk \
             --title "FileBrowser 1.${{ github.run_number }}" \
-            --notes "FileBrowser.apk = die App. Plugin-*.apk = Plugins (werden im Plugin-Store der App installiert). Alles installiert sich über die Vorversion (gleiche Signatur)." \
+            --notes "FileBrowser.apk = die App. Plugin-*.apk = Plugin-Code (NICHT manuell installieren – wird im Plugin-Store der App geladen und in die App eingebunden). Alles installiert sich über die Vorversion (gleiche Signatur)." \
             --target "${{ github.sha }}"

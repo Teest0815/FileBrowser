@@ -1,6 +1,5 @@
 package com.teest.filebrowser.music
 
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,11 +19,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
-import androidx.media3.common.util.BitmapLoader
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +28,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.Executors
 
 /** One track of the music library. */
 class Song(
@@ -193,7 +186,7 @@ object MusicPlayer {
             setupEq(app, p.audioSessionId)
         }
 
-    fun stopAll() { exo?.let { it.stop(); it.clearMediaItems() } }
+    fun stopAll() { exo?.let { it.stop(); it.clearMediaItems() }; MusicNotif.shutdown() }
 
     fun item(s: Song): MediaItem = MediaItem.Builder()
         .setMediaId(s.path)
@@ -204,7 +197,7 @@ object MusicPlayer {
         ).build()
 
     private fun ensureService(ctx: Context) {
-        runCatching { ctx.applicationContext.startService(Intent(ctx.applicationContext, MusicService::class.java)) }
+        runCatching { ctx.applicationContext.startForegroundService(PluginRuntime.host.serviceIntent()) }
     }
 
     fun play(ctx: Context, songs: List<Song>, index: Int, shuffle: Boolean = false) {
@@ -264,47 +257,3 @@ object MusicPlayer {
         }
     }
 }
-
-/** Loads cover art for the media notification / lock screen. */
-class CoverBitmapLoader : BitmapLoader {
-    private val exec = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
-    override fun supportsMimeType(mimeType: String) = true
-    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
-        exec.submit<Bitmap> { BitmapFactory.decodeByteArray(data, 0, data.size) ?: throw IllegalStateException("no image") }
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = exec.submit<Bitmap> {
-        val bytes = loadAudioCoverBytes(File(uri.path ?: throw IllegalStateException())) ?: throw IllegalStateException("no cover")
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        var s = 1
-        while (maxOf(o.outWidth, o.outHeight) / s > 768) s *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = s }) ?: throw IllegalStateException("no image")
-    }
-}
-
-class MusicService : MediaSessionService() {
-    private var session: MediaSession? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MusicActivity::class.java).setAction(ACTION_OPEN_MUSIC).putExtra("now", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        session = MediaSession.Builder(this, MusicPlayer.get(this)).setBitmapLoader(CoverBitmapLoader()).setSessionActivity(open).build()
-        session?.let { addSession(it) }
-    }
-
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
-    }
-
-    override fun onDestroy() {
-        session?.release(); session = null
-        super.onDestroy()
-    }
-}
-
-const val ACTION_OPEN_MUSIC = "com.teest.filebrowser.music.OPEN_NOW"

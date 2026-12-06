@@ -2,15 +2,9 @@
 
 package com.teest.filebrowser.music
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -70,12 +64,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
-import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
@@ -172,17 +164,9 @@ fun rememberPosition(ui: PlayerUi): State<Pair<Long, Long>> =
         }
     }
 
-private var notifAsked = false
-
 @Composable
 fun AskNotifPermission() {
-    val ctx = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (!notifAsked && Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) { notifAsked = true; launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    }
+    LaunchedEffect(Unit) { PluginRuntime.host.requestNotificationPermission() }
 }
 
 /** Plays an audio file handed over by the file browser: the folder's audio files become the queue. */
@@ -211,7 +195,7 @@ fun Cover(path: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCo
         Icon(Icons.Filled.MusicNote, null, Modifier.size(iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))
         if (path != null) {
             AsyncImage(
-                model = AudioCover(File(path)), contentDescription = null,
+                model = AudioCover(File(path)), imageLoader = PluginRuntime.loader, contentDescription = null,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             )
         }
@@ -244,7 +228,7 @@ fun rememberTint(path: String?): Tint {
     val found by produceState<Pair<Float, Float>?>(null, path) {
         value = null
         if (path != null) {
-            val r = ctx.imageLoader.execute(
+            val r = PluginRuntime.loader.execute(
                 ImageRequest.Builder(ctx).data(AudioCover(File(path))).size(64).allowHardware(false).build(),
             )
             val bmp = ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
@@ -593,7 +577,7 @@ fun NowPlayingScreen(nav: MusicNav) {
     val onBg = MaterialTheme.colorScheme.onBackground
 
     // the sleep timer label counts down, so refresh it while the dialog is not open
-    BackHandler { nav.closeNow() }
+    PluginBackHandler { nav.closeNow() }
 
     if (ui.count == 0) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -915,7 +899,7 @@ fun MusicScreen(nav: MusicNav) {
     var confirmDelete by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
 
-    BackHandler(detail != null || searching) {
+    PluginBackHandler(detail != null || searching) {
         if (searching) { searching = false; query = "" } else detail = null
     }
 
