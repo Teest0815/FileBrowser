@@ -93,8 +93,6 @@ sealed interface Screen {
     data class WebFileView(val file: File) : Screen
     data class StlView(val file: File) : Screen
     data object Settings : Screen
-    data object Gallery : Screen
-    data object GallerySettings : Screen
     data object Plugins : Screen
     data class PluginView(val id: String) : Screen
     data class Share(val files: List<File>, val receiveDir: File) : Screen
@@ -114,7 +112,6 @@ class PaneState(start: File) {
 
 class AppState(ctx: Context, val settings: SettingsStore) {
     val updater = Updater(ctx.applicationContext)
-    val gallery = GalleryPrefs(ctx.applicationContext)
     var folderPickCallback: ((File) -> Unit)? = null
     var volumes by mutableStateOf(detectVolumes(ctx))
     val homeList = androidx.compose.foundation.lazy.LazyListState()
@@ -200,7 +197,7 @@ open class MainActivity : ComponentActivity() {
         PluginManager.activity = this
         val settings = SettingsStore(this)
         enableEdgeToEdge()
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.hasExtra("openPlugin") == true) incoming = intent
+        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.action == ACTION_OPEN_PLUGIN || intent?.hasExtra("openPlugin") == true) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -229,7 +226,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY || intent.hasExtra("openPlugin")) incoming = intent
+        if (intent.action == Intent.ACTION_VIEW || intent.action == ACTION_OPEN_SHORTCUT || intent.action == ACTION_OPEN_GALLERY || intent.action == ACTION_OPEN_PLUGIN || intent.hasExtra("openPlugin")) incoming = intent
     }
 }
 
@@ -327,18 +324,15 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         opening = true
         val uri = i.data
         val shortcutPath = if (i.action == ACTION_OPEN_SHORTCUT) i.getStringExtra("path") else null
-        if (i.hasExtra("openPlugin")) {
-            val pid = i.getStringExtra("openPlugin") ?: ""
+        val pid0 = i.getStringExtra("openPlugin") ?: if (i.action == ACTION_OPEN_GALLERY) "gallery" else null
+        if (pid0 != null) {
+            val pid = pid0
             state.stack.clear(); state.selected.clear(); state.tab = 0
             if (PluginManager.entry(ctx, pid) != null) {
                 PluginManager.request(ctx, pid, android.os.Bundle().apply { putBoolean("now", true) })
                 state.stack.add(Screen.PluginView(pid))
             }
             state.shortcutOpen = false; state.fromExternal = false
-        } else if (i.action == ACTION_OPEN_GALLERY) {
-            state.stack.clear(); state.selected.clear(); state.tab = 0
-            state.stack.add(Screen.Gallery)
-            state.shortcutOpen = false; state.fromExternal = true
         } else if (shortcutPath != null) {
             val f = File(shortcutPath)
             if (f.exists()) {
@@ -431,10 +425,6 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
-                if (settings.galleryEnabled) NavigationDrawerItem({ Text("3D-Galerie") }, top == Screen.Gallery, {
-                    state.selected.clear(); state.stack.clear(); state.stack.add(Screen.Gallery)
-                    scope.launch { drawerState.close() }
-                }, Modifier.padding(horizontal = 12.dp), icon = { Icon(androidx.compose.material.icons.Icons.Filled.Collections, null) })
                 val pluginRev = PluginManager.rev
                 PLUGINS.filter { it.inDrawer && PluginManager.installed(ctx, it.id) }.forEach { p ->
                     NavigationDrawerItem({ Text(p.name) }, top == Screen.PluginView(p.id), {
@@ -510,8 +500,6 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.MailView -> MailViewer(state, recents, s.file)
                     is Screen.WebFileView -> WebFileViewer(state, s.file)
                     Screen.Settings -> SettingsScreen(state, recents)
-                    Screen.Gallery -> GalleryScreen(state)
-                    Screen.GallerySettings -> GallerySettingsScreen(state)
                     Screen.Plugins -> PluginsScreen(state)
                     is Screen.PluginView -> PluginScreen(state, s.id)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
@@ -579,6 +567,10 @@ fun Context.findActivity(): android.app.Activity? {
     }
     return null
 }
+
+const val ACTION_OPEN_GALLERY = "com.teest.filebrowser.OPEN_GALLERY"
+const val ACTION_OPEN_PLUGIN = "com.teest.filebrowser.OPEN_PLUGIN"
+val LocalSettings = androidx.compose.runtime.staticCompositionLocalOf<SettingsStore?> { null }
 
 /** Hosts a file opened from a home-screen shortcut in its own task (own entry in the recents, own title and icon). */
 class ShortcutActivity : MainActivity() {

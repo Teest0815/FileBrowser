@@ -1,4 +1,4 @@
-package com.teest.filebrowser
+package com.teest.filebrowser.gallery
 
 import android.content.Context
 import android.content.Intent
@@ -69,10 +69,10 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import coil.compose.AsyncImage
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.CircularProgressIndicator
+import com.teest.filebrowser.pluginapi.PathCallback
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,9 +87,7 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-val LocalSettings = staticCompositionLocalOf<SettingsStore?> { null }
 
-const val ACTION_OPEN_GALLERY = "com.teest.filebrowser.OPEN_GALLERY"
 
 enum class GalOrder(val label: String) { Name("Name"), Date("Datum (neueste zuerst)"), Random("Zufällig") }
 enum class GalMode(val label: String) {
@@ -102,7 +100,7 @@ class GalleryPrefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("gallery", Context.MODE_PRIVATE)
 
     var folders by mutableStateOf(
-        p.getString("folders", null)?.split("\n")?.filter { it.isNotBlank() } ?: listOf(File(storageRoot, "DCIM").path))
+        p.getString("folders", null)?.split("\n")?.filter { it.isNotBlank() } ?: listOf(File(android.os.Environment.getExternalStorageDirectory(), "DCIM").path))
     var sub by mutableStateOf(p.getBoolean("sub", true))
     var order by mutableStateOf(GalOrder.entries.firstOrNull { it.name == p.getString("order", "Random") } ?: GalOrder.Random)
     var desc by mutableStateOf(p.getBoolean("desc", false))
@@ -121,12 +119,12 @@ class GalleryPrefs(ctx: Context) {
 
 private fun collectGalleryImages(g: GalleryPrefs, seed: Long): List<File> {
     val out = ArrayList<File>()
-    val ext = IMAGE_NATIVE_EXT - "svg" - "ico" - "wbmp"
+    val ext = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
     fun walk(d: File, depth: Int) {
         val list = d.listFiles() ?: return
         for (f in list) {
             if (f.name.startsWith(".")) continue
-            if (f.isFile) { if (f.ext in ext) out.add(f) }
+            if (f.isFile) { if (f.extension.lowercase() in ext) out.add(f) }
             else if (g.sub && f.isDirectory && depth < 6 && out.size < 20000) walk(f, depth + 1)
         }
     }
@@ -173,7 +171,7 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
                         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.06f))), shape)
                         .clickable { onTap(fi) },
                 ) {
-                    AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    AsyncImage(req, null, PluginRuntime.loader, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     // soft light from the top, a bit of shade at the bottom
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                         listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.28f)))))
@@ -312,15 +310,16 @@ private fun Gallery3D(files: List<File>, mode: GalMode, pos: () -> Float, onTap:
 }
 
 @Composable
-fun GalleryScreen(state: AppState) {
+fun GalleryScreen(nav: GalNav) {
     val ctx = LocalContext.current
-    val g = state.gallery
+    val g = PluginRuntime.prefs
     val scope = rememberCoroutineScope()
-    var seed by remember { mutableStateOf(System.nanoTime()) }
+    var seed by remember { mutableStateOf(GalState.seed) }
     val files by produceState<List<File>?>(null, g.folders.toList(), g.sub, g.order, g.desc, g.max, seed) {
         value = withContext(Dispatchers.IO) { collectGalleryImages(g, seed) }
     }
-    var pos by remember { mutableFloatStateOf(0f) }
+    var pos by remember { mutableFloatStateOf(GalState.pos) }
+    DisposableEffect(Unit) { onDispose { GalState.pos = pos; GalState.seed = seed } }
     var interacting by remember { mutableStateOf(false) }
     var fling by remember { mutableStateOf<Job?>(null) }
     val list = files.orEmpty()
@@ -348,13 +347,13 @@ fun GalleryScreen(state: AppState) {
     }
 
     BoxWithBackground(g) {
-        if (files == null) AppCircularProgress(Modifier.align(Alignment.Center))
+        if (files == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         else if (n == 0) {
             Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Keine Fotos gefunden", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Text("Wähle in den Einstellungen die Ordner mit deinen Fotos.", color = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-                Button({ state.stack.add(Screen.GallerySettings) }) { Text("Einstellungen öffnen") }
+                Button({ nav.settings = true }) { Text("Einstellungen öffnen") }
             }
         } else {
             val stepDivisor = when (g.mode) {
@@ -367,7 +366,7 @@ fun GalleryScreen(state: AppState) {
                 list, g.mode, { pos },
                 onTap = { i ->
                     val d = wrap(i, pos, n)
-                    if (abs(d) < 0.5f) state.stack.add(Screen.ImageView(list, i)) else settle(pos + d)
+                    if (abs(d) < 0.5f) PluginRuntime.host.openImages(list.map { it.path }, i) else settle(pos + d)
                 },
                 modifier = Modifier.fillMaxSize()
                     .layout { m, c -> val pl = m.measure(c); viewW = pl.width.toFloat(); layout(pl.width, pl.height) { pl.place(0, 0) } }
@@ -396,19 +395,19 @@ fun GalleryScreen(state: AppState) {
                         }
                     },
             )
-            Text("${front + 1} / $n", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), color = Color.White.copy(alpha = 0.75f),
+            Text("${front + 1} / $n", Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset()).padding(16.dp), color = Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.labelLarge)
         }
         // top buttons
-        Row(Modifier.align(Alignment.TopStart).fillMaxWidth().statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = topInset()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            GalButton({ state.pop() }) { Icon(Icons.Filled.ArrowBack, "Zurück", tint = Color.White) }
+            GalButton({ PluginRuntime.host.close() }) { Icon(Icons.Filled.ArrowBack, "Zurück", tint = Color.White) }
             Box(Modifier.weight(1f))
             if (g.order == GalOrder.Random) GalButton({ seed = System.nanoTime(); pos = 0f }) { Icon(Icons.Filled.Shuffle, "Neu mischen", tint = Color.White) }
             GalButton({
-                toast(ctx, if (createGalleryShortcut(ctx)) "Verknüpfung wird angelegt" else "Verknüpfungen werden hier nicht unterstützt")
+                PluginRuntime.host.toast(if (createGalleryShortcut()) "Verknüpfung wird angelegt" else "Verknüpfungen werden hier nicht unterstützt")
             }) { Icon(Icons.Filled.PushPin, "Verknüpfung auf Startseite", tint = Color.White) }
-            GalButton({ state.stack.add(Screen.GallerySettings) }) { Icon(Icons.Filled.Settings, "Einstellungen", tint = Color.White) }
+            GalButton({ nav.settings = true }) { Icon(Icons.Filled.Settings, "Einstellungen", tint = Color.White) }
         }
     }
 }
@@ -447,11 +446,19 @@ private fun GalSection(t: String) = Text(t, Modifier.padding(start = 20.dp, top 
     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
 @Composable
-fun GallerySettingsScreen(state: AppState) {
-    val g = state.gallery
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+fun GallerySettingsScreen(nav: GalNav) {
+    val g = PluginRuntime.prefs
     Scaffold(
+        modifier = Modifier.padding(top = topInset(), bottom = bottomInset()),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { BackTopBar("3D-Galerie", { state.pop() }) },
+        topBar = {
+            androidx.compose.material3.TopAppBar(
+                title = { Text("3D-Galerie") },
+                navigationIcon = { IconButton({ nav.settings = false }) { Icon(Icons.Filled.ArrowBack, "Zurück") } },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             GalSection("Fotoordner")
@@ -463,9 +470,10 @@ fun GallerySettingsScreen(state: AppState) {
                 }
             }
             androidx.compose.material3.TextButton({
-                state.folderPickCallback = { dir -> if (dir.path !in g.folders) { g.folders = g.folders + dir.path; g.save() } }
-                state.pickDir = g.folders.lastOrNull()?.let { File(it) }?.takeIf { it.isDirectory } ?: storageRoot
-                state.stack.add(Screen.FolderPicker)
+                val init = g.folders.lastOrNull()?.takeIf { File(it).isDirectory }
+                PluginRuntime.host.pickFolder(init, object : PathCallback {
+                    override fun onPath(path: String) { if (path !in g.folders) { g.folders = g.folders + path; g.save() } }
+                })
             }, Modifier.padding(horizontal = 8.dp)) { Text("Ordner hinzufügen") }
             GalSwitch("Unterordner einbeziehen", g.sub) { g.sub = it; g.save() }
 
@@ -516,12 +524,4 @@ private fun galleryIcon(): Bitmap {
     return bmp
 }
 
-fun createGalleryShortcut(ctx: Context): Boolean {
-    if (!ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) return false
-    val intent = Intent(ctx, ShortcutActivity::class.java).setAction(ACTION_OPEN_GALLERY).putExtra("title", "3D-Galerie")
-    val info = ShortcutInfoCompat.Builder(ctx, "gallery3d")
-        .setShortLabel("3D-Galerie").setLongLabel("3D-Galerie")
-        .setIcon(IconCompat.createWithBitmap(galleryIcon()))
-        .setIntent(intent).build()
-    return ShortcutManagerCompat.requestPinShortcut(ctx, info, null)
-}
+fun createGalleryShortcut(): Boolean = PluginRuntime.host.createShortcut("3D-Galerie", galleryIcon())

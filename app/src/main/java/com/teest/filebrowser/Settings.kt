@@ -306,16 +306,6 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
             if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
                 runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseGallery(!settings.galleryEnabled) }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("3D-Galerie")
-                    Text("Bilder als 3D-Szene durchblättern", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(settings.galleryEnabled, { settings.chooseGallery(it) })
-            }
 
             Section("Updates")
             Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }

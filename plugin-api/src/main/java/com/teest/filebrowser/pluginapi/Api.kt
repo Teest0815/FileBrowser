@@ -32,6 +32,14 @@ interface HostApi {
 
     /** Asks for the notification permission once (needed for playback controls). */
     fun requestNotificationPermission()
+    /** System bar sizes in px: [top, bottom]. */
+    fun insets(): IntArray
+    /** Opens the app's image viewer. */
+    fun openImages(paths: List<String>, index: Int)
+    /** Opens the app's folder picker; the callback gets the chosen folder. */
+    fun pickFolder(initial: String?, callback: PathCallback)
+    /** Pins a home-screen shortcut that opens this plugin. */
+    fun createShortcut(title: String, icon: android.graphics.Bitmap): Boolean
 }
 
 /** Implemented by the plugin; the app creates it through reflection. */
@@ -57,3 +65,6 @@ interface PluginEntry {
     fun onServiceCommand(service: Service, intent: Intent?): Int
     fun onServiceDestroy(service: Service)
 }
+
+/** Own callback type: Kotlin function types must not cross the plugin boundary. */
+interface PathCallback { fun onPath(path: String) }

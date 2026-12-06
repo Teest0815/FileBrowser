@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +49,8 @@ import java.net.URL
 class PluginInfo(
     val id: String, val name: String, val description: String,
     val pkg: String, val asset: String, val entryClass: String, val icon: ImageVector, val inDrawer: Boolean = true,
+    /** true: the plugin draws behind the system bars itself (gets sizes via HostApi.insets) */
+    val fullscreen: Boolean = false,
 )
 
 val PLUGINS: List<PluginInfo> = listOf(
@@ -56,6 +59,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "Bibliothek mit Alben, Ordnern und Playlists, Player im Pixel-Stil, Warteschlange, Songtext, Equalizer und Einschlaf-Timer. " +
             "Audiodateien aus dem Dateibrowser öffnen dann hier.",
         "com.teest.filebrowser.music", "Plugin-Musik.apk", "com.teest.filebrowser.music.Entry", Icons.Filled.MusicNote,
+    ),
+    PluginInfo(
+        "gallery", "3D-Galerie",
+        "Fotos als 3D-Szene durchblättern: Ring, Spirale, Coverflow, Tunnel und mehr. Ordner, Reihenfolge, Tempo und Hintergrund einstellbar, mit Verknüpfung für den Startbildschirm.",
+        "com.teest.filebrowser.gallery", "Plugin-Galerie.apk", "com.teest.filebrowser.gallery.Entry", Icons.Filled.Collections, fullscreen = true,
     ),
 )
 
@@ -83,6 +91,8 @@ object PluginManager {
     @Volatile var colors: IntArray = IntArray(0)
     var closeAction: (() -> Unit)? = null
     var activity: android.app.Activity? = null
+    var state: AppState? = null
+    @Volatile var insets = intArrayOf(0, 0)
     /** What the loaded plugins currently play (for the floating bar). */
     var now by mutableStateOf<Bundle?>(null)
     var nowId by mutableStateOf<String?>(null)
@@ -208,6 +218,27 @@ private class HostImpl(private val app: Context, private val id: String, private
         val a = PluginManager.activity ?: return
         a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
     }
+    override fun insets(): IntArray = PluginManager.insets
+    override fun openImages(paths: List<String>, index: Int) {
+        val st = PluginManager.state ?: return
+        val files = paths.map { File(it) }
+        st.stack.add(Screen.ImageView(files, index.coerceIn(0, (files.size - 1).coerceAtLeast(0))))
+    }
+    override fun pickFolder(initial: String?, callback: com.teest.filebrowser.pluginapi.PathCallback) {
+        val st = PluginManager.state ?: return
+        st.folderPickCallback = { dir -> callback.onPath(dir.path) }
+        st.pickDir = initial?.let { File(it) }?.takeIf { it.isDirectory } ?: storageRoot
+        st.stack.add(Screen.FolderPicker)
+    }
+    override fun createShortcut(title: String, icon: Bitmap): Boolean {
+        if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(app)) return false
+        val intent = Intent(app, ShortcutActivity::class.java).setAction(ACTION_OPEN_PLUGIN).putExtra("openPlugin", id).putExtra("title", title)
+        val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(app, "plugin-$id")
+            .setShortLabel(title).setLongLabel(title)
+            .setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
+            .setIntent(intent).build()
+        return androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(app, info, null)
+    }
 }
 
 /** Generic foreground service: runs for the plugin that asked for it (music playback, notification). */
@@ -243,7 +274,11 @@ fun PluginScreen(state: AppState, id: String) {
             cs.secondaryContainer, cs.onSecondaryContainer, cs.error, cs.outline, cs.surfaceContainerHigh,
         ).map { it.toArgb() }.toIntArray()
     }
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    PluginManager.insets = intArrayOf(WindowInsets.statusBars.getTop(dens), WindowInsets.navigationBars.getBottom(dens))
+    PluginManager.state = state
     val entry = remember(id) { PluginManager.entry(ctx, id) }
+    val full = PluginManager.info(id)?.fullscreen == true
     if (entry == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -262,7 +297,7 @@ fun PluginScreen(state: AppState, id: String) {
     AndroidView(
         factory = { c -> entry.createView(c) },
         onRelease = { v -> runCatching { entry.disposeView(v) } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = if (full) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding(),
     )
 }
 
