@@ -953,7 +953,6 @@ fun MusicScreen(state: AppState) {
                     if (detail == null && !searching) Box {
                         IconButton({ moreMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
                         DropdownMenu(moreMenu, { moreMenu = false }) {
-                            DropdownMenuItem({ Text("Ordner") }, { moreMenu = false; tab = 5 }, leadingIcon = { Icon(Icons.Filled.Folder, null) })
                             if (!ExternalMedia.enabled(ctx)) DropdownMenuItem({ Text("Medien anderer Apps anzeigen …") }, {
                                 moreMenu = false
                                 runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -1004,7 +1003,7 @@ fun MusicScreen(state: AppState) {
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     TabRow(tab.coerceIn(0, 3), containerColor = Color.Transparent, divider = {}) {
-                        listOf("Start", "Titel", "Alben", "Interpreten").forEachIndexed { i, n ->
+                        listOf("Start", "Titel", "Alben", "Ordner").forEachIndexed { i, n ->
                             Tab(tab == i, { tab = i }, text = { Text(n) })
                         }
                     }
@@ -1072,22 +1071,6 @@ fun MusicScreen(state: AppState) {
                                         Cover(list.first().path, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(20.dp), 40.dp)
                                         Text(name, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                                         Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                        3 -> {
-                            val artists = remember(all) { all.groupBy { it.artist }.entries.sortedBy { it.key.lowercase() } }
-                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                                items(artists) { (name, list) ->
-                                    Row(Modifier.fillMaxWidth().clickable {
-                                        detail = MusicDetail(name, "") { all.filter { it.artist == name } }
-                                    }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Cover(list.first().path, Modifier.size(52.dp), CircleShape)
-                                        Column(Modifier.padding(start = 14.dp)) {
-                                            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                                            Text("${list.size} Titel · ${list.map { it.album }.distinct().size} Alben", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
                                     }
                                 }
                             }
