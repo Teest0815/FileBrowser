@@ -304,7 +304,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
             }
             if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
-                runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
             Row(Modifier.fillMaxWidth().clickable { settings.chooseGallery(!settings.galleryEnabled) }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
