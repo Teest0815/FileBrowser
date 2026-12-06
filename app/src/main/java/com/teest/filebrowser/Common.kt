@@ -194,7 +194,7 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
     var confirmDelete by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     TopAppBar(
-        title = { Text("${state.selected.size} ausgewählt") },
+        title = { Text("${state.selected.size} ausgewählt", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
         navigationIcon = { IconButton({ state.selected.clear() }) { Icon(Icons.Filled.Close, "Auswahl beenden") } },
         actions = {
             IconButton({

@@ -514,7 +514,8 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             }
         }
         if (showMini) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (top == null && state.tab == 1) 88.dp else 8.dp)) {
-            if (ownMini && mui != null) MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) } else ExternalMiniPlayer()
+            if (ownMini && mui != null) SwipeDownDismiss({ MusicPlayer.stopAll() }) { MiniPlayer(mui) { state.stack.add(Screen.NowPlaying) } }
+            else SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
         }
         }
     }

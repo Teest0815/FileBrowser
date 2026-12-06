@@ -840,6 +840,28 @@ private fun SongCards(title: String, list: List<Song>) {
     }
 }
 
+/** Lets a floating bar be pushed down to get rid of it. */
+@Composable
+fun SwipeDownDismiss(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val off = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier.graphicsLayer { translationY = off.value; alpha = 1f - (off.value / 260f).coerceIn(0f, 1f) }
+            .pointerInput(Unit) {
+                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (off.value > 80f) { off.animateTo(500f, tween(140)); onDismiss(); off.snapTo(0f) }
+                            else off.animateTo(0f, spring())
+                        }
+                    },
+                    onDragCancel = { scope.launch { off.animateTo(0f, spring()) } },
+                    onVerticalDrag = { c, dy -> c.consume(); scope.launch { off.snapTo((off.value + dy).coerceAtLeast(0f)) } },
+                )
+            },
+    ) { content() }
+}
+
 @Composable
 fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
     val tint = rememberTint(ui.mediaId)

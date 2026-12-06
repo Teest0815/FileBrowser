@@ -44,6 +44,7 @@ object ExternalMedia {
     var art by mutableStateOf<Bitmap?>(null)
     var playing by mutableStateOf(false)
     var active by mutableStateOf(false)
+    private var dismissed = false
     private var ctrl: MediaController? = null
     private var started = false
 
@@ -86,8 +87,11 @@ object ExternalMedia {
         artist = m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
         art = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         playing = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
-        active = title.isNotEmpty() && st != null && st != PlaybackState.STATE_STOPPED && st != PlaybackState.STATE_NONE
+        if (playing) dismissed = false
+        active = !dismissed && title.isNotEmpty() && st != null && st != PlaybackState.STATE_STOPPED && st != PlaybackState.STATE_NONE
     }
+
+    fun dismiss() { dismissed = true; active = false; ctrl?.transportControls?.pause() }
 
     fun toggle() { ctrl?.transportControls?.let { if (playing) it.pause() else it.play() } }
     fun next() { ctrl?.transportControls?.skipToNext() }
