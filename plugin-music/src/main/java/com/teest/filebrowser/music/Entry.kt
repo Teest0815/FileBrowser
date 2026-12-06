@@ -31,12 +31,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.ViewTreeLifecycleOwner
-import androidx.lifecycle.ViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.ViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import coil.ImageLoader
 import com.teest.filebrowser.pluginapi.HostApi
 import com.teest.filebrowser.pluginapi.PluginEntry
@@ -144,9 +144,9 @@ class Entry : PluginEntry {
         val pctx = PluginContext(context, PluginRuntime.host.pluginResources(), Entry::class.java.classLoader!!)
         val owner = ViewOwner()
         val cv = ComposeView(pctx)
-        ViewTreeLifecycleOwner.set(cv, owner)
-        ViewTreeSavedStateRegistryOwner.set(cv, owner)
-        ViewTreeViewModelStoreOwner.set(cv, owner)
+        cv.setViewTreeLifecycleOwner(owner)
+        cv.setViewTreeSavedStateRegistryOwner(owner)
+        cv.setViewTreeViewModelStoreOwner(owner)
         val dispatcher = AndroidUiDispatcher.CurrentThread
         val scope = CoroutineScope(dispatcher)
         val recomposer = Recomposer(dispatcher)

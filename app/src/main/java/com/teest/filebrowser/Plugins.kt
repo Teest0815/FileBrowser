@@ -65,7 +65,7 @@ class PluginClassLoader(apk: String, optDir: String, parent: ClassLoader) : DexC
 
     override fun loadClass(name: String, resolve: Boolean): Class<*> {
         if (shared.any { name.startsWith(it) }) return super.loadClass(name, resolve)
-        synchronized(getClassLoadingLock(name)) {
+        synchronized(this) {
             findLoadedClass(name)?.let { return it }
             try { return findClass(name) } catch (_: ClassNotFoundException) { }
             return super.loadClass(name, resolve)
@@ -237,7 +237,7 @@ fun PluginScreen(state: AppState, id: String) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     PluginManager.colors = remember(cs) {
-        intArrayOf(
+        listOf(
             cs.background, cs.onBackground, cs.surface, cs.onSurface, cs.surfaceVariant, cs.onSurfaceVariant,
             cs.primary, cs.onPrimary, cs.primaryContainer, cs.onPrimaryContainer, cs.secondary, cs.onSecondary,
             cs.secondaryContainer, cs.onSecondaryContainer, cs.error, cs.outline, cs.surfaceContainerHigh,
