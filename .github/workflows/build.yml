@@ -47,21 +47,17 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --stacktrace
       - name: Name the APK
-        run: |
-          cp app/build/outputs/apk/standard/release/app-standard-release.apk FileBrowser.apk
-          cp app/build/outputs/apk/extras/release/app-extras-release.apk FileBrowser-Extras.apk
+        run: cp app/build/outputs/apk/release/app-release.apk FileBrowser.apk
       - uses: actions/upload-artifact@v4
         with:
           name: FileBrowser-apk
-          path: |
-            FileBrowser.apk
-            FileBrowser-Extras.apk
+          path: FileBrowser.apk
       - name: Publish as GitHub Release (easy download on the phone)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.${{ github.run_number }}" FileBrowser.apk FileBrowser-Extras.apk \
+          gh release create "v1.${{ github.run_number }}" FileBrowser.apk \
             --title "FileBrowser 1.${{ github.run_number }}" \
-            --notes "FileBrowser.apk = slim version. FileBrowser-Extras.apk = with music player and 3D gallery. Both install over the previous version (same signing key)." \
+            --notes "Installs over the previous version (same signing key)." \
             --target "${{ github.sha }}"

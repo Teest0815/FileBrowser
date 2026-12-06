@@ -61,9 +61,9 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putBoolean("covers", v).apply()
     }
 
-    var musicEnabled by mutableStateOf(EXTRAS && prefs.getBoolean("featMusic", true))
+    var musicEnabled by mutableStateOf(prefs.getBoolean("featMusic", false))
         private set
-    var galleryEnabled by mutableStateOf(EXTRAS && prefs.getBoolean("featGallery", true))
+    var galleryEnabled by mutableStateOf(prefs.getBoolean("featGallery", false))
         private set
 
     fun chooseMusic(v: Boolean) {
@@ -282,7 +282,6 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
             }
 
-            if (EXTRAS) {
             Section("Zusatzfunktionen")
             Row(Modifier.fillMaxWidth().clickable { settings.chooseMusic(!settings.musicEnabled) }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -304,7 +303,6 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     Text("Bilder als 3D-Szene durchblättern", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(settings.galleryEnabled, { settings.chooseGallery(it) })
-            }
             }
 
             Section("Updates")
@@ -398,5 +396,3 @@ fun ColorPickerDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -> 
         dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
     )
 }
-
-val LocalSettings = androidx.compose.runtime.staticCompositionLocalOf<SettingsStore?> { null }

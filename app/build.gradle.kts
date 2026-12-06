@@ -20,14 +20,6 @@ android {
         resourceConfigurations += listOf("de", "en")
     }
 
-    // "standard" = slim APK, "extras" = additionally contains the music player and the 3D gallery.
-    // Same application id and signing key, so either one installs over the other.
-    flavorDimensions += "edition"
-    productFlavors {
-        create("standard") { dimension = "edition" }
-        create("extras") { dimension = "edition" }
-    }
-
     // One fixed key for every official build -> new versions install over old ones without uninstalling.
     // CI passes it through repository secrets (KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD).
     // Without a key (own builds, pull requests) the debug key signs the build.
@@ -82,8 +74,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
-    "extrasImplementation"("androidx.media3:media3-session:1.4.1")
-    "extrasImplementation"("com.google.guava:guava:33.2.1-android")
+    implementation("androidx.media3:media3-session:1.4.1")
+    implementation("com.google.guava:guava:33.2.1-android")
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")

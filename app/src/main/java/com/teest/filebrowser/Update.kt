@@ -66,15 +66,12 @@ class Updater(private val ctx: Context) {
         val tag = j.getString("tag_name")
         val ver = tag.substringAfterLast('.').toIntOrNull() ?: return null
         val assets = j.getJSONArray("assets")
-        var pick: org.json.JSONObject? = null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
-            val n = a.getString("name")
-            if (n == UPDATE_APK_NAME) { pick = a; break }
-            if (pick == null && n.endsWith(".apk") && !n.contains("Extras")) pick = a
+            if (a.getString("name").endsWith(".apk"))
+                return UpdateInfo(ver, tag, j.optString("body"), a.getString("browser_download_url"), a.optLong("size"))
         }
-        val a = pick ?: return null
-        return UpdateInfo(ver, tag, j.optString("body"), a.getString("browser_download_url"), a.optLong("size"))
+        return null
     }
 
     fun install() {

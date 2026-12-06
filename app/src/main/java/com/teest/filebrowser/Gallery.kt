@@ -87,6 +87,8 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+val LocalSettings = staticCompositionLocalOf<SettingsStore?> { null }
+
 const val ACTION_OPEN_GALLERY = "com.teest.filebrowser.OPEN_GALLERY"
 
 enum class GalOrder(val label: String) { Name("Name"), Date("Datum (neueste zuerst)"), Random("Zufällig") }
