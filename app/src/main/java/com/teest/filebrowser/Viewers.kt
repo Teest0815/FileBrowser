@@ -227,7 +227,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         }
     }
     var qrClosed by remember(file) { mutableStateOf(false) }
-    val selOn = LocalSettings.current?.selectText != false
+    val selOn = LocalSettings.current?.selectImageText != false
     // text in the picture, found in the background; it is laid over the picture as selectable text
     val textLines by produceState<List<TextLine>>(emptyList(), file, version, bitmap, selOn) {
         value = if (!selOn) emptyList() else {

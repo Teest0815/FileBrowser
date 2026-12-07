@@ -75,6 +75,9 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
     if (lines.isEmpty() || wPx <= 0f || hPx <= 0f) return
     val d = LocalDensity.current
     val measurer = rememberTextMeasurer()
+    // the usual blue of the system selection, not the app's accent colour
+    val blue = androidx.compose.foundation.text.selection.TextSelectionColors(Color(0xFF2196F3), Color(0xFF2196F3).copy(alpha = 0.4f))
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides blue) {
     SelectionContainer(Modifier.size(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
         Box(Modifier.fillMaxSize()) {
             for (ln in lines) {
@@ -99,5 +102,6 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
                 )
             }
         }
+    }
     }
 }

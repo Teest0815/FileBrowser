@@ -80,6 +80,14 @@ class SettingsStore(ctx: Context) {
     var selectText by mutableStateOf(prefs.getBoolean("selText", true))
         private set
 
+    var selectImageText by mutableStateOf(prefs.getBoolean("selImgText", true))
+        private set
+
+    fun chooseSelectImageText(v: Boolean) {
+        selectImageText = v
+        prefs.edit().putBoolean("selImgText", v).apply()
+    }
+
     fun chooseSelectText(v: Boolean) {
         selectText = v
         prefs.edit().putBoolean("selText", v).apply()
@@ -278,11 +286,22 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text("Text in PDFs und Bildern markieren")
-                        Text("Langes Drücken markiert Text. Bei Bildern wird er im Hintergrund erkannt.",
+                        Text("Text in PDFs markieren")
+                        Text("Langes Drücken markiert Text",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(settings.selectText, { settings.chooseSelectText(it) })
+                }
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseSelectImageText(!settings.selectImageText) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Text in Bildern markieren")
+                        Text("Der Text wird im Hintergrund erkannt (kostet etwas Akku)",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.selectImageText, { settings.chooseSelectImageText(it) })
                 }
                 Row(Modifier.fillMaxWidth().clickable { settings.chooseQr(!settings.qrDetect) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
