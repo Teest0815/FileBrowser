@@ -17,12 +17,6 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -448,6 +442,12 @@ private fun PdfPageContent(
         }
         value = b
     }
+    val selOn = LocalSettings.current?.selectText != false
+    val textLines by produceState<List<TextLine>>(emptyList(), index, isCurrent, selOn, editMode) {
+        value = if (!selOn || !isCurrent || editMode) emptyList() else withContext(Dispatchers.IO) {
+            holder.mutex.withLock { holder.pageText(index) }?.let { pdfLines(it) } ?: emptyList()
+        }
+    }
     val qrOn = LocalSettings.current?.qrDetect != false
     val qr by produceState<String?>(null, base, isCurrent, qrOn) {
         val b = base
@@ -518,35 +518,6 @@ private fun PdfPageContent(
 
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val hp = remember { Paint().apply { style = Paint.Style.FILL } }
-    val pctx = LocalContext.current
-
-    // text selection: long press picks a word, dragging afterwards extends it
-    var pageTextData by remember(index) { mutableStateOf<PageText?>(null) }
-    var selA by remember(index) { mutableIntStateOf(-1) }
-    var selB by remember(index) { mutableIntStateOf(-1) }
-    var anchorA by remember(index) { mutableIntStateOf(-1) }
-    var anchorB by remember(index) { mutableIntStateOf(-1) }
-    var selecting by remember(index) { mutableStateOf(false) }
-    fun charAt(pt: PageText, p: Offset): Int {
-        val s = fit * scale
-        val left = w / 2f + offX - pw * s / 2f
-        val top = h / 2f + offY - ph * s / 2f
-        val nx = (p.x - left) / (pw * s); val ny = (p.y - top) / (ph * s)
-        var best = -1; var bd = Float.MAX_VALUE
-        for (k in pt.rects.indices) {
-            val r = pt.rects[k] ?: continue
-            val dx = if (nx < r[0]) r[0] - nx else if (nx > r[2]) nx - r[2] else 0f
-            val dy = if (ny < r[1]) r[1] - ny else if (ny > r[3]) ny - r[3] else 0f
-            val d = dx * dx * 0.25f + dy * dy * 4f
-            if (d < bd) { bd = d; best = k }
-        }
-        return if (bd < 0.0009f) best else -1
-    }
-    fun selectedText(): String {
-        val pt = pageTextData ?: return ""
-        if (selA < 0) return ""
-        return pt.text.substring(selA.coerceAtLeast(0), (selB + 1).coerceAtMost(pt.text.length)).trim()
-    }
     Box(
         Modifier.fillMaxSize()
             .pointerInput(w, h, pw, ph, fit) {
@@ -562,8 +533,6 @@ private fun PdfPageContent(
                             applyTransform(event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
                             event.changes.forEach { it.consume() }
                             decided = true; horizontal = true
-                        } else if (pressed == 1 && selecting) {
-                            // finger belongs to the text selection
                         } else if (pressed == 1 && editMode && edit.pen != null) {
                             // drawing with the pen / marker: the finger belongs to the drawing layer
                         } else if (pressed == 1) {
@@ -595,38 +564,7 @@ private fun PdfPageContent(
                 }
             }
             .pointerInput(w, h, pw, ph, fit) {
-                detectTapGestures(
-                    onDoubleTap = { p -> animateTo(if (scale > 1.05f) 1f else 3f, p) },
-                    onTap = { selA = -1; selB = -1 },
-                )
-            }
-            .pointerInput(index, w, h, pw, ph, fit, editMode) {
-                if (editMode) return@pointerInput
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { p ->
-                        scope.launch {
-                            val pt = pageTextData ?: withContext(Dispatchers.IO) { holder.mutex.withLock { holder.pageText(index) } }
-                            pageTextData = pt
-                            val k = if (pt == null) -1 else charAt(pt, p)
-                            if (pt != null && k >= 0) {
-                                var a = k; var b = k
-                                while (a > 0 && !pt.text[a - 1].isWhitespace()) a--
-                                while (b < pt.text.length - 1 && !pt.text[b + 1].isWhitespace()) b++
-                                anchorA = a; anchorB = b; selA = a; selB = b; selecting = true
-                            } else { selA = -1; selB = -1; selecting = false }
-                        }
-                    },
-                    onDrag = { change, _ ->
-                        val pt = pageTextData
-                        if (selecting && pt != null) {
-                            change.consume()
-                            val k = charAt(pt, change.position)
-                            if (k >= 0) { selA = min(anchorA, k); selB = max(anchorB, k) }
-                        }
-                    },
-                    onDragEnd = { selecting = false },
-                    onDragCancel = { selecting = false },
-                )
+                detectTapGestures(onDoubleTap = { p -> animateTo(if (scale > 1.05f) 1f else 3f, p) })
             },
     ) {
         if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
@@ -644,20 +582,6 @@ private fun PdfPageContent(
                         paint,
                     )
                 }
-                val pt = pageTextData
-                if (pt != null && selA >= 0) {
-                    hp.color = 0x663F51B5
-                    var line: RectF? = null
-                    fun flush() { line?.let { r -> nc.drawRect(left + r.left * pw * s, top + r.top * ph * s, left + r.right * pw * s, top + r.bottom * ph * s, hp) }; line = null }
-                    for (k in selA..minOf(selB, pt.rects.size - 1)) {
-                        val r = pt.rects[k] ?: continue
-                        val l = line
-                        if (l != null && abs((l.top + l.bottom) / 2 - (r[1] + r[3]) / 2) < (l.bottom - l.top) * 0.6f) {
-                            l.left = min(l.left, r[0]); l.right = max(l.right, r[2]); l.top = min(l.top, r[1]); l.bottom = max(l.bottom, r[3])
-                        } else { flush(); line = RectF(r[0], r[1], r[2], r[3]) }
-                    }
-                    flush()
-                }
                 for (hv in hits) {
                     hp.color = if (hv.index == activeHit) 0x99FF9800.toInt() else 0x66FFEB3B
                     for (r in hv.value.rects) nc.drawRect(
@@ -665,22 +589,11 @@ private fun PdfPageContent(
                 }
             }
         }
+        if (textLines.isNotEmpty()) Box(
+            Modifier.align(Alignment.Center).size(with(androidx.compose.ui.platform.LocalDensity.current) { (pw * fit).toDp() }, with(androidx.compose.ui.platform.LocalDensity.current) { (ph * fit).toDp() })
+                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offX; translationY = offY },
+        ) { TextOverlay(textLines, pw * fit, ph * fit) }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
-        if (selA >= 0 && !selecting) Surface(
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({
-                    val t = selectedText()
-                    (pctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("Text", t))
-                    toast(pctx, "Kopiert")
-                    selA = -1; selB = -1
-                }) { Text("Kopieren") }
-                TextButton({ selA = -1; selB = -1 }) { Text("Abbrechen") }
-            }
-        }
         if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
         PdfEditOverlay(edit, index, editMode, pw, ph, fit, w, h, { scale }, { offX }, { offY })
         if (editMode) PdfEditInput(edit, index, pw, ph, fit, w, h, { scale }, { offX }, { offY })

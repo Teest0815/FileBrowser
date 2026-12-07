@@ -77,6 +77,14 @@ class SettingsStore(ctx: Context) {
     var qrDetect by mutableStateOf(prefs.getBoolean("qr", true))
         private set
 
+    var selectText by mutableStateOf(prefs.getBoolean("selText", true))
+        private set
+
+    fun chooseSelectText(v: Boolean) {
+        selectText = v
+        prefs.edit().putBoolean("selText", v).apply()
+    }
+
     fun chooseQr(v: Boolean) {
         qrDetect = v
         prefs.edit().putBoolean("qr", v).apply()
@@ -264,6 +272,17 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Coverbilder bei Musik anzeigen")
                     Switch(settings.showCovers, { settings.chooseCovers(it) })
+                }
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseSelectText(!settings.selectText) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Text in PDFs und Bildern markieren")
+                        Text("Langes Drücken markiert Text. Bei Bildern wird er im Hintergrund erkannt.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.selectText, { settings.chooseSelectText(it) })
                 }
                 Row(Modifier.fillMaxWidth().clickable { settings.chooseQr(!settings.qrDetect) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),

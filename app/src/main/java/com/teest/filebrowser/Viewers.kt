@@ -8,9 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -230,37 +227,30 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         }
     }
     var qrClosed by remember(file) { mutableStateOf(false) }
+    val selOn = LocalSettings.current?.selectText != false
+    // text in the picture, found in the background; it is laid over the picture as selectable text
+    val textLines by produceState<List<TextLine>>(emptyList(), file, version, bitmap, selOn) {
+        value = if (!selOn) emptyList() else {
+            kotlinx.coroutines.delay(500)
+            val bm = withContext(Dispatchers.IO) {
+                runCatching {
+                    bitmap ?: run {
+                        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(file.path, o)
+                        var sm = 1
+                        while (maxOf(o.outWidth, o.outHeight) / sm > 2400) sm *= 2
+                        android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sm })
+                    }
+                }.getOrNull()
+            }
+            if (bm == null) emptyList() else recognizeLines(bm)
+        }
+    }
     val angle by androidx.compose.animation.core.animateFloatAsState(
         quarterTurns * 90f, androidx.compose.animation.core.tween(280), label = "rot")
     androidx.compose.runtime.LaunchedEffect(quarterTurns) { scale = 1f; offX = 0f; offY = 0f }
-    var ocrText by remember(file, version) { mutableStateOf<String?>(null) }
-    var ocrBusy by remember(file, version) { mutableStateOf(false) }
-    val ocrScope = rememberCoroutineScope()
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(file, version, quarterTurns, bitmap) {
-            detectTapGestures(onLongPress = {
-                if (ocrBusy) return@detectTapGestures
-                ocrBusy = true
-                ocrScope.launch {
-                    val bm = withContext(Dispatchers.IO) {
-                        runCatching {
-                            bitmap ?: run {
-                                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                android.graphics.BitmapFactory.decodeFile(file.path, o)
-                                var sm = 1
-                                while (maxOf(o.outWidth, o.outHeight) / sm > 2400) sm *= 2
-                                android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sm })
-                            }
-                        }.getOrNull()
-                    }
-                    val t = if (bm == null) null else recognizeText(bm, ((quarterTurns % 4) + 4) % 4 * 90)
-                    ocrBusy = false
-                    if (t == null) toast(ctx, "Texterkennung nicht verfügbar (Google Play-Dienste nötig)")
-                    else if (t.isBlank()) toast(ctx, "Kein Text im Bild gefunden")
-                    else ocrText = t
-                }
-            })
-        }.pointerInput(quarterTurns, dims, bitmap) {
+        Modifier.fillMaxSize().pointerInput(quarterTurns, dims, bitmap) {
             fun clampTo(o: Float, content: Float, view: Float) =
                 if (content <= view) 0f else o.coerceIn(-(content - view) / 2f, (content - view) / 2f)
             awaitEachGesture {
@@ -322,9 +312,18 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                 contentDescription = file.name, contentScale = ContentScale.Fit, modifier = mod,
             )
         }
+        val dd = d
+        if (textLines.isNotEmpty() && dd != null) {
+            val iw = dd.first.toFloat(); val ih = dd.second.toFloat()
+            val f0 = minOf(w / iw, h / ih)
+            val dens = androidx.compose.ui.platform.LocalDensity.current
+            Box(mod, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(with(dens) { (iw * f0).toDp() }, with(dens) { (ih * f0).toDp() })) {
+                    TextOverlay(textLines, iw * f0, ih * f0)
+                }
+            }
+        }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
-        if (ocrBusy) AppCircularProgress(Modifier.align(Alignment.Center))
-        ocrText?.let { t -> OcrSheet(t) { ocrText = null } }
     }
 }
 
