@@ -27,6 +27,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,17 +68,10 @@ class SettingsStore(ctx: Context) {
 
     var mediaBar by mutableStateOf(prefs.getBoolean("mediaBar", true))
         private set
-    var galleryEnabled by mutableStateOf(prefs.getBoolean("featGallery", false))
-        private set
 
     fun chooseMediaBar(v: Boolean) {
         mediaBar = v
         prefs.edit().putBoolean("mediaBar", v).apply()
-    }
-
-    fun chooseGallery(v: Boolean) {
-        galleryEnabled = v
-        prefs.edit().putBoolean("featGallery", v).apply()
     }
 
     var qrDetect by mutableStateOf(prefs.getBoolean("qr", true))
@@ -147,12 +145,23 @@ class SettingsStore(ctx: Context) {
         set(v) { prefs.edit().putString("sort", v.name).apply() }
 }
 
+/** A settings group that folds open and closed, so the page stays short. */
 @Composable
-private fun Section(title: String) {
-    Text(title, Modifier.padding(start = 20.dp, top = 24.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary)
+private fun Group(title: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary)
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = MaterialTheme.colorScheme.primary)
+    }
+    if (open) Column(Modifier.padding(bottom = 8.dp), content = content)
+    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
+
+@Composable
+private fun SubHead(t: String) = Text(t, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -176,163 +185,168 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
         topBar = { BackTopBar("Einstellungen", { state.pop() }) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Section("Stil")
-            ThemeStyle.entries.forEach { st ->
-                RadioRow(st.label + if (st == ThemeStyle.Nothing) " (weiß/schwarz mit Akzentfarbe, Punkte-Look)" else "", settings.style == st) { settings.chooseStyle(st) }
+            Group("Aussehen", startOpen = true) {
+                ThemeStyle.entries.forEach { st ->
+                    RadioRow(st.label + if (st == ThemeStyle.Nothing) " (weiß/schwarz mit Akzentfarbe, Punkte-Look)" else "", settings.style == st) { settings.chooseStyle(st) }
+                }
+                run {
+                    val nothing = settings.style == ThemeStyle.Nothing
+                    var customDialog by remember { mutableStateOf(false) }
+                    Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val current = if (nothing) settings.nothingAccent else settings.standardAccent
+                        Accent.entries.forEach { a ->
+                            val sel = current == a.color
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
+                                    .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
+                                    .clickable { if (nothing) settings.chooseNothingAccent(a.color) else settings.chooseAccent(a.color) },
+                                contentAlignment = Alignment.Center,
+                            ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
+                        }
+                        // own colour
+                        val isCustom = current != null && Accent.entries.none { it.color == current }
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (isCustom) current!! else MaterialTheme.colorScheme.surfaceVariant)
+                                .border(if (isCustom) 3.dp else 1.dp,
+                                    if (isCustom) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline,
+                                    androidx.compose.foundation.shape.CircleShape)
+                                .clickable { customDialog = true },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(if (isCustom) "✎" else "+", color = if (isCustom) Color.White else MaterialTheme.colorScheme.onSurface) }
+                        if (customDialog) ColorPickerDialog(
+                            current ?: Accent.Blue.color, { customDialog = false },
+                        ) { c -> customDialog = false; if (nothing) settings.chooseNothingAccent(c) else settings.chooseAccent(c) }
+                        if (!nothing && android.os.Build.VERSION.SDK_INT >= 31) {
+                            val sel = settings.standardAccent == null
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                    .clickable { settings.chooseAccent(null) }.padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("Dynamisch (Hintergrundbild)") }
+                        }
+                    }
+                }
+    SubHead("Hell / Dunkel")
+                ThemeMode.entries.forEach { m ->
+                    RadioRow(m.label, settings.themeMode == m) { settings.setTheme(m) }
+                }
+
+    SubHead("PDF-Ansicht")
+                PdfFit.entries.forEach { m ->
+                    RadioRow(if (m == PdfFit.Height) "Höhe füllen" else "Ganze Seite zeigen (Standard)", settings.pdfFit == m) { settings.choosePdfFit(m) }
+                }
+
             }
-            run {
-                val nothing = settings.style == ThemeStyle.Nothing
-                var customDialog by remember { mutableStateOf(false) }
-                Text("Akzentfarbe", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+            Group("Dateiliste") {
+                Row(Modifier.fillMaxWidth().clickable { state.showHidden = !state.showHidden }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Versteckte Dateien anzeigen")
+                    Switch(state.showHidden, { state.showHidden = it })
+                }
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseCovers(!settings.showCovers) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Coverbilder bei Musik anzeigen")
+                    Switch(settings.showCovers, { settings.chooseCovers(it) })
+                }
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseQr(!settings.qrDetect) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("QR-Codes in Bildern und PDFs erkennen")
+                    Switch(settings.qrDetect, { settings.chooseQr(it) })
+                }
+                Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val current = if (nothing) settings.nothingAccent else settings.standardAccent
-                    Accent.entries.forEach { a ->
-                        val sel = current == a.color
-                        androidx.compose.foundation.layout.Box(
-                            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.color)
-                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.CircleShape)
-                                .clickable { if (nothing) settings.chooseNothingAccent(a.color) else settings.chooseAccent(a.color) },
-                            contentAlignment = Alignment.Center,
-                        ) { if (sel) Icon(Icons.Filled.Check, a.label, tint = Color.White) }
-                    }
-                    // own colour
-                    val isCustom = current != null && Accent.entries.none { it.color == current }
-                    androidx.compose.foundation.layout.Box(
-                        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (isCustom) current!! else MaterialTheme.colorScheme.surfaceVariant)
-                            .border(if (isCustom) 3.dp else 1.dp,
-                                if (isCustom) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline,
-                                androidx.compose.foundation.shape.CircleShape)
-                            .clickable { customDialog = true },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(if (isCustom) "✎" else "+", color = if (isCustom) Color.White else MaterialTheme.colorScheme.onSurface) }
-                    if (customDialog) ColorPickerDialog(
-                        current ?: Accent.Blue.color, { customDialog = false },
-                    ) { c -> customDialog = false; if (nothing) settings.chooseNothingAccent(c) else settings.chooseAccent(c) }
-                    if (!nothing && android.os.Build.VERSION.SDK_INT >= 31) {
-                        val sel = settings.standardAccent == null
-                        androidx.compose.foundation.layout.Box(
-                            Modifier.height(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                                .clickable { settings.chooseAccent(null) }.padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("Dynamisch (Hintergrundbild)") }
+                SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
+                Row(Modifier.fillMaxWidth().clickable { state.sortDesc = !state.sortDesc }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Umgekehrte Reihenfolge")
+                    Switch(state.sortDesc, { state.sortDesc = it })
+                }
+
+            }
+            Group("Konvertieren") {
+                Text("Export-Ordner", Modifier.padding(start = 20.dp, top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(state.exportDir.path, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton({
+                        state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
+                        state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
+                    }) { Text("Ordner ändern") }
+                    TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
+                }
+
+            }
+            Group("Plugins & Medien") {
+                Row(Modifier.fillMaxWidth().clickable { state.stack.add(Screen.Plugins) }
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Plugin-Store")
+                        Text("Zusatzfunktionen wie den Musik-Player installieren, aktualisieren oder entfernen",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-
-            Section("Darstellung")
-            ThemeMode.entries.forEach { m ->
-                RadioRow(m.label, settings.themeMode == m) { settings.setTheme(m) }
-            }
-
-            Section("PDF-Ansicht")
-            PdfFit.entries.forEach { m ->
-                RadioRow(if (m == PdfFit.Height) "Höhe füllen" else "Ganze Seite zeigen (Standard)", settings.pdfFit == m) { settings.choosePdfFit(m) }
-            }
-
-            Section("Dateiliste")
-            Row(Modifier.fillMaxWidth().clickable { state.showHidden = !state.showHidden }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Versteckte Dateien anzeigen")
-                Switch(state.showHidden, { state.showHidden = it })
-            }
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseCovers(!settings.showCovers) }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Coverbilder bei Musik anzeigen")
-                Switch(settings.showCovers, { settings.chooseCovers(it) })
-            }
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseQr(!settings.qrDetect) }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("QR-Codes in Bildern und PDFs erkennen")
-                Switch(settings.qrDetect, { settings.chooseQr(it) })
-            }
-            Text("Standard-Sortierung", Modifier.padding(start = 20.dp, top = 12.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SortMode.entries.forEach { m -> RadioRow(m.label, state.sort == m) { state.sort = m } }
-            Row(Modifier.fillMaxWidth().clickable { state.sortDesc = !state.sortDesc }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Umgekehrte Reihenfolge")
-                Switch(state.sortDesc, { state.sortDesc = it })
-            }
-
-            Section("Konvertieren")
-            Text("Export-Ordner", Modifier.padding(start = 20.dp, top = 4.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(state.exportDir.path, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
-            Row(Modifier.padding(horizontal = 8.dp)) {
-                TextButton({
-                    state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
-                    state.folderPickCallback = null; state.stack.add(Screen.FolderPicker)
-                }) { Text("Ordner ändern") }
-                TextButton({ state.exportDir = defaultExportDir }) { Text("Zurücksetzen") }
-            }
-
-            Section("Plugins")
-            Row(Modifier.fillMaxWidth().clickable { state.stack.add(Screen.Plugins) }
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Plugin-Store")
-                    Text("Zusatzfunktionen wie den Musik-Player installieren, aktualisieren oder entfernen",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val pctx = androidx.compose.ui.platform.LocalContext.current
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseMediaBar(!settings.mediaBar) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Medienleiste")
+                        Text("Zeigt laufende Musik und Videos (auch aus anderen Apps) als schwebende Leiste",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
                 }
+                if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
+                    runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
+
             }
-            val pctx = androidx.compose.ui.platform.LocalContext.current
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseMediaBar(!settings.mediaBar) }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Medienleiste")
-                    Text("Zeigt laufende Musik und Videos (auch aus anderen Apps) als schwebende Leiste",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Group("Updates") {
+                Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Beim Start nach Updates suchen")
+                    Switch(settings.autoUpdate, { settings.chooseAutoUpdate(it) })
                 }
-                Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
-            }
-            if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
-                runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
+                TextButton({ state.updater.check(silent = false) }, Modifier.padding(horizontal = 8.dp), enabled = !state.updater.checking) {
+                    Text(if (state.updater.checking) "Suche …" else "Jetzt nach Updates suchen")
+                }
+                state.updater.message?.let {
+                    Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
 
-            Section("Updates")
-            Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Beim Start nach Updates suchen")
-                Switch(settings.autoUpdate, { settings.chooseAutoUpdate(it) })
             }
-            TextButton({ state.updater.check(silent = false) }, Modifier.padding(horizontal = 8.dp), enabled = !state.updater.checking) {
-                Text(if (state.updater.checking) "Suche …" else "Jetzt nach Updates suchen")
-            }
-            state.updater.message?.let {
-                Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Group("Daten") {
+                TextButton({ recents.clear(); state.refresh(); toast(ctx, "Verlauf gelöscht") },
+                    Modifier.padding(horizontal = 8.dp)) { Text("Zuletzt geöffnet löschen") }
+                var cacheSize by remember { mutableStateOf(appCacheSize(ctx)) }
+                TextButton({ clearAppCache(ctx); cacheSize = appCacheSize(ctx); toast(ctx, "Cache geleert") },
+                    Modifier.padding(horizontal = 8.dp)) { Text("Cache leeren (${formatSize(cacheSize)})") }
+                TextButton({ state.pins.clear(); state.savePins(); toast(ctx, "Pins entfernt") },
+                    Modifier.padding(horizontal = 8.dp)) { Text("Alle angepinnten Dateien lösen") }
+
             }
 
-            Section("Daten")
-            TextButton({ recents.clear(); state.refresh(); toast(ctx, "Verlauf gelöscht") },
-                Modifier.padding(horizontal = 8.dp)) { Text("Zuletzt geöffnet löschen") }
-            var cacheSize by remember { mutableStateOf(appCacheSize(ctx)) }
-            TextButton({ clearAppCache(ctx); cacheSize = appCacheSize(ctx); toast(ctx, "Cache geleert") },
-                Modifier.padding(horizontal = 8.dp)) { Text("Cache leeren (${formatSize(cacheSize)})") }
-            TextButton({ state.pins.clear(); state.savePins(); toast(ctx, "Pins entfernt") },
-                Modifier.padding(horizontal = 8.dp)) { Text("Alle angepinnten Dateien lösen") }
-
-            Section("Über")
             Text("Files · Version $version", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
