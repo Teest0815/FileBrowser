@@ -13,8 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -81,23 +79,23 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
         Box(Modifier.fillMaxSize()) {
             for (ln in lines) {
                 val lw = (ln.r - ln.l) * wPx
-                val lh = ((ln.b - ln.t) * hPx).coerceAtLeast(4f)
-                val fs = lh * 0.8f
-                val style = remember(ln, wPx, hPx) {
-                    TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() })
-                }
+                val lh = (ln.b - ln.t) * hPx
+                if (!(lw >= 2f && lh >= 2f) || lw.isNaN() || lh.isNaN()) continue
+                // the font size is chosen so the text is exactly as wide as the line in the picture (no transforms,
+                // which the selection code cannot handle well); the line height gives the full height
+                val fs0 = lh * 0.8f
                 val natural = remember(ln, wPx, hPx) {
-                    measurer.measure(ln.text, style, softWrap = false, maxLines = 1).size.width.toFloat()
+                    measurer.measure(ln.text, TextStyle(fontSize = with(d) { fs0.toSp() }), softWrap = false, maxLines = 1).size.width.toFloat()
+                }
+                val fs = if (natural > 0f) (fs0 * lw / natural).coerceIn(fs0 * 0.2f, fs0 * 5f) else fs0
+                val style = remember(ln, wPx, hPx, fs) {
+                    TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() })
                 }
                 Text(
                     ln.text, style = style, softWrap = false, maxLines = 1,
                     modifier = Modifier
                         .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx).toInt()) }
-                        .wrapContentWidth(Alignment.Start, unbounded = true)
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = if (natural > 0f) lw / natural else 1f
-                        },
+                        .wrapContentWidth(Alignment.Start, unbounded = true),
                 )
             }
         }
