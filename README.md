@@ -25,6 +25,11 @@ Ohne eigenen Schlüssel wird mit dem Debug-Schlüssel signiert (solche Builds la
 Die GitHub-Action (`.github/workflows`) baut bei jedem Push und veröffentlicht den Build als Release `v1.<Build-Nr.>`.
 Zum Signieren mit eigenem Schlüssel in den Repository-Secrets `KEYSTORE_B64` (Base64 der .jks), `KEYSTORE_PASSWORD`, `KEY_ALIAS` und `KEY_PASSWORD` hinterlegen.
 
+## Plugins
+
+Zusatzfunktionen (Musik-Player, 3D-Galerie) werden im **Plugin-Store** (*Einstellungen → Plugin-Store*) geladen und in die App eingebunden.
+Eigene Plugins kannst du selbst schreiben und dort als APK hinzufügen – siehe **[PLUGINS.md](PLUGINS.md)**.
+
 ## Verwendete Bibliotheken
 
 Jetpack Compose, Coil, Media3, Apache Commons Compress, XZ, junrar, PDFBox-Android, ZXing – jeweils unter ihren eigenen Lizenzen.

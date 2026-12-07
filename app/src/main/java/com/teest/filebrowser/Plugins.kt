@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,6 +52,8 @@ class PluginInfo(
     val pkg: String, val asset: String, val entryClass: String, val icon: ImageVector, val inDrawer: Boolean = true,
     /** true: the plugin draws behind the system bars itself (gets sizes via HostApi.insets) */
     val fullscreen: Boolean = false,
+    /** added by the user from an APK file (not signed by us) */
+    val custom: Boolean = false,
 )
 
 val PLUGINS: List<PluginInfo> = listOf(
@@ -102,7 +105,58 @@ object PluginManager {
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "plugins").apply { mkdirs() }
     fun fileOf(ctx: Context, id: String) = File(dir(ctx), "$id.apk")
-    fun info(id: String) = PLUGINS.firstOrNull { it.id == id }
+    /** Plugins the user added from their own APK files. */
+    val customList = mutableStateListOf<PluginInfo>()
+
+    fun all(): List<PluginInfo> = PLUGINS + customList
+
+    fun info(id: String) = all().firstOrNull { it.id == id }
+
+    private const val SEP = "\u0001"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("plugins", Context.MODE_PRIVATE)
+
+    fun loadCustom(ctx: Context) {
+        customList.clear()
+        for (line in prefs(ctx).getStringSet("custom", emptySet()).orEmpty().sorted()) {
+            val f = line.split(SEP)
+            if (f.size < 4) continue
+            if (!File(ctx.filesDir, "plugins/${f[0]}.apk").exists()) continue
+            customList.add(PluginInfo(f[0], f[1], f[2], f[0], "", f[3], androidx.compose.material.icons.Icons.Filled.Extension, custom = true))
+        }
+    }
+
+    private fun saveCustom(ctx: Context) {
+        prefs(ctx).edit().putStringSet("custom", customList.map { listOf(it.id, it.name, it.description, it.entryClass).joinToString(SEP) }.toSet()).apply()
+    }
+
+    const val META_ENTRY = "filebrowser.plugin.entry"
+    const val META_NAME = "filebrowser.plugin.name"
+    const val META_DESC = "filebrowser.plugin.description"
+
+    /** Adds a plugin from an APK file the user picked. Returns null on success, otherwise the reason. */
+    @Suppress("DEPRECATION")
+    fun installCustom(ctx: Context, src: File): String? {
+        val pm = ctx.packageManager
+        val pi = pm.getPackageArchiveInfo(src.path, PackageManager.GET_META_DATA) ?: return "Das ist keine gültige APK-Datei."
+        val pkg = pi.packageName
+        if (pkg == ctx.packageName || PLUGINS.any { it.pkg == pkg }) return "Dieser Paketname ist reserviert."
+        val ai = pi.applicationInfo ?: return "Die APK enthält keine Anwendungsdaten."
+        val entry = ai.metaData?.getString(META_ENTRY) ?: return "In der APK fehlt der Eintrag $META_ENTRY im Manifest."
+        ai.sourceDir = src.path; ai.publicSourceDir = src.path
+        val name = ai.metaData?.getString(META_NAME) ?: runCatching { ai.loadLabel(pm).toString() }.getOrNull() ?: pkg
+        val desc = ai.metaData?.getString(META_DESC) ?: "Eigenes Plugin ($pkg)"
+        val target = fileOf(ctx, pkg)
+        if (target.exists()) { target.setWritable(true); target.delete() }
+        src.copyTo(target, overwrite = true)
+        target.setReadOnly()
+        val info = PluginInfo(pkg, name, desc, pkg, "", entry, androidx.compose.material.icons.Icons.Filled.Extension, custom = true)
+        customList.removeAll { it.id == pkg }
+        customList.add(info)
+        saveCustom(ctx)
+        if (isLoaded(pkg)) restartNeeded = true else failed.remove(pkg)
+        rev++
+        return null
+    }
 
     @Suppress("DEPRECATION")
     private fun signers(pi: android.content.pm.PackageInfo) = pi.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
@@ -113,6 +167,7 @@ object PluginManager {
         val pm = ctx.packageManager
         val pi = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return null
         if (pi.packageName != p.pkg) return null
+        if (p.custom) return pi.longVersionCode.toInt()
         val own = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val a = signers(pi); val b = signers(own)
         if (a.isEmpty() || a != b) return null
@@ -193,6 +248,7 @@ object PluginManager {
         File(ctx.codeCacheDir, "plugin-$id").deleteRecursively()
         if (isLoaded(id)) restartNeeded = true
         failed.remove(id)
+        if (customList.removeAll { it.id == id }) saveCustom(ctx)
         rev++
     }
 
@@ -257,7 +313,7 @@ class PluginService : Service() {
     }
 
     override fun onDestroy() {
-        PLUGINS.forEach { PluginManager.service(it.id)?.let { e -> runCatching { e.onServiceDestroy(this) } } }
+        PluginManager.all().forEach { PluginManager.service(it.id)?.let { e -> runCatching { e.onServiceDestroy(this) } } }
         super.onDestroy()
     }
 }
@@ -357,6 +413,40 @@ fun PluginsScreen(state: AppState) {
     var busy by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
     val rev = PluginManager.rev
+    var pendingApk by remember { mutableStateOf<File?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val f = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = File(ctx.cacheDir, "custom-plugin.apk")
+                    ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+                    out
+                }.getOrNull()
+            }
+            if (f == null) toast(ctx, "Datei konnte nicht gelesen werden.") else pendingApk = f
+        }
+    }
+    pendingApk?.let { apk ->
+        AlertDialog(
+            onDismissRequest = { apk.delete(); pendingApk = null },
+            title = { Text("Eigenes Plugin hinzufügen?") },
+            text = {
+                Text("Ein Plugin läuft innerhalb dieser App und hat Zugriff auf alles, worauf die App Zugriff hat (alle Dateien, Internet). " +
+                    "Füge nur Plugins aus Quellen hinzu, denen du vertraust.")
+            },
+            confirmButton = {
+                TextButton({
+                    pendingApk = null
+                    scope.launch {
+                        val err = withContext(Dispatchers.IO) { PluginManager.installCustom(ctx, apk).also { apk.delete() } }
+                        toast(ctx, err ?: "Plugin hinzugefügt")
+                    }
+                }) { Text("Hinzufügen") }
+            },
+            dismissButton = { TextButton({ apk.delete(); pendingApk = null }) { Text("Abbrechen") } },
+        )
+    }
 
     fun load() {
         scope.launch {
@@ -407,7 +497,7 @@ fun PluginsScreen(state: AppState) {
                     }
                 }
             }
-            items(PLUGINS) { p ->
+            items(PluginManager.all()) { p ->
                 val ver = remember(rev) { PluginManager.versionOf(ctx, p.id) }
                 val isInstalled = remember(rev) { PluginManager.installed(ctx, p.id) }
                 val avail = release?.assets?.get(p.asset)
@@ -421,6 +511,7 @@ fun PluginsScreen(state: AppState) {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     when {
+                                        p.custom -> "Eigenes Plugin · installiert"
                                         !isInstalled -> "Nicht installiert"
                                         update -> "Installiert · Update verfügbar"
                                         else -> "Installiert · aktuell"
@@ -445,11 +536,17 @@ fun PluginsScreen(state: AppState) {
                                 TextButton({ PluginManager.remove(ctx, p.id) }) { Text("Entfernen") }
                             }
                         }
-                        if (avail == null && !loading && error == null && !isInstalled)
+                        if (avail == null && !loading && error == null && !isInstalled && !p.custom)
                             Text("In der neuesten Version ist dieses Plugin nicht enthalten.", Modifier.padding(top = 8.dp),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
+            }
+            item {
+                OutlinedButton({ picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) },
+                    Modifier.fillMaxWidth()) { Text("Eigenes Plugin hinzufügen (APK) …") }
+                Text("Wie du selbst ein Plugin schreibst, steht in der Anleitung PLUGINS.md im Repository.",
+                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

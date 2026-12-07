@@ -44,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -444,6 +445,7 @@ private fun PdfPageContent(
         value = b
     }
     val selOn = LocalSettings.current?.selectText != false
+    var selKey by remember(index) { mutableIntStateOf(0) }
     val textLines by produceState<List<TextLine>>(emptyList(), index, isCurrent, selOn, editMode) {
         value = if (!selOn || !isCurrent || editMode) emptyList() else withContext(Dispatchers.IO) {
             holder.mutex.withLock { holder.pageText(index) }?.let { pdfLines(it) } ?: emptyList()
@@ -524,12 +526,15 @@ private fun PdfPageContent(
             .pointerInput(w, h, pw, ph, fit) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var multi = false; var lastUp = down.uptimeMillis; var lastPos = down.position
                     var decided = false; var horizontal = false
                     var accX = 0f; var accY = 0f
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2) multi = true
+                        event.changes.firstOrNull()?.let { lastUp = it.uptimeMillis; lastPos = it.position }
                         if (pressed >= 2) {
                             applyTransform(event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
                             event.changes.forEach { it.consume() }
@@ -562,6 +567,9 @@ private fun PdfPageContent(
                             }
                         }
                     } while (event.changes.any { it.pressed })
+                    // a short tap anywhere clears the text selection (the overlay is rebuilt)
+                    if (!multi && lastUp - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis &&
+                        hypot(lastPos.x - down.position.x, lastPos.y - down.position.y) < slop) selKey++
                 }
             }
             .pointerInput(w, h, pw, ph, fit) {
@@ -593,7 +601,7 @@ private fun PdfPageContent(
         if (textLines.isNotEmpty()) Box(
             Modifier.align(Alignment.Center).size(with(androidx.compose.ui.platform.LocalDensity.current) { (pw * fit).toDp() }, with(androidx.compose.ui.platform.LocalDensity.current) { (ph * fit).toDp() })
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offX; translationY = offY },
-        ) { TextOverlay(textLines, pw * fit, ph * fit) }
+        ) { androidx.compose.runtime.key(selKey) { TextOverlay(textLines, pw * fit, ph * fit) } }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
         if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
         PdfEditOverlay(edit, index, editMode, pw, ph, fit, w, h, { scale }, { offX }, { offY })

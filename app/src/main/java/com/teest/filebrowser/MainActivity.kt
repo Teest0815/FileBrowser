@@ -426,7 +426,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp, horizontal = 28.dp))
                 PluginManager.rev
-                PLUGINS.filter { it.inDrawer && PluginManager.installed(ctx, it.id) }.forEach { p ->
+                PluginManager.all().filter { it.inDrawer && PluginManager.installed(ctx, it.id) }.forEach { p ->
                     NavigationDrawerItem({ Text(p.name) }, top == Screen.PluginView(p.id), {
                         state.selected.clear(); state.stack.clear(); state.stack.add(Screen.PluginView(p.id))
                         scope.launch { drawerState.close() }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Hallo-Plugin">
+        <!-- these entries are what the plugin store reads -->
+        <meta-data android:name="filebrowser.plugin.entry" android:value="com.teest.filebrowser.hello.Entry" />
+        <meta-data android:name="filebrowser.plugin.name" android:value="Hallo-Plugin" />
+        <meta-data android:name="filebrowser.plugin.description" android:value="Kleines Beispiel für eigene Plugins: zeigt einen Text und einen Knopf." />
+    </application>
+</manifest>

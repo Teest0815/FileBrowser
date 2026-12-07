@@ -24,6 +24,7 @@ class FilesApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         clearAppCache(this)
+        PluginManager.loadCustom(this)
         // WebView leaves its profile folders behind after every document/mail/e-book; nothing in them is needed
         runCatching { listOf("app_webview", "app_textures", "app_hws_webview").forEach { java.io.File(dataDir, it).deleteRecursively() } }
     }
