@@ -352,16 +352,12 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text("Medienleiste")
-                        Text("Zeigt laufende Musik und Videos (auch aus anderen Apps) als schwebende Leiste",
+                        Text("Zeigt die laufende Musik des Musik-Plugins als schwebende Leiste (nach unten wischen beendet sie)",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
                 }
-                if (settings.mediaBar && !ExternalMedia.enabled(pctx)) TextButton({
-                    runCatching { pctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }, Modifier.padding(horizontal = 12.dp)) { Text("Zugriff auf laufende Medien erlauben …") }
-
-            }
+                }
             Group("Updates") {
                 Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),

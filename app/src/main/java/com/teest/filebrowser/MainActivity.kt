@@ -454,7 +454,6 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             val lc = (ctx.findActivity() as? androidx.activity.ComponentActivity)?.lifecycle
             val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
                 if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                    if (settings.mediaBar) ExternalMedia.start(ctx)
                 }
             }
             lc?.addObserver(obs)
@@ -462,7 +461,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         }
         val pluginNow = PluginManager.now
         PluginPolling()
-        val showMini = settings.mediaBar && top !is Screen.MediaView && top !is Screen.PluginView && (pluginNow != null || ExternalMedia.active)
+        val showMini = settings.mediaBar && top !is Screen.MediaView && top !is Screen.PluginView && pluginNow != null
         Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = dest,
@@ -501,7 +500,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                     is Screen.WebFileView -> WebFileViewer(state, s.file)
                     Screen.Settings -> SettingsScreen(state, recents)
                     Screen.Plugins -> PluginsScreen(state)
-                    is Screen.PluginView -> PluginScreen(state, s.id)
+                    is Screen.PluginView -> PluginScreen(state, recents, s.id)
                     is Screen.Share -> ShareScreen(state, s.files, s.receiveDir)
                     is Screen.StlView -> StlViewer(state, s.file)
                     is Screen.FilePicker -> FilePickerScreen(state, s.tool)
@@ -525,7 +524,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                         { PluginManager.control(pid, "prev") }, { PluginManager.control(pid, "toggle") }, { PluginManager.control(pid, "next") },
                     )
                 }
-            } else SwipeDownDismiss({ ExternalMedia.dismiss() }) { ExternalMiniPlayer() }
+            }
         }
         }
     }

@@ -41,77 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 
-/** Only needed so that Android lets us read the active media sessions of other apps (no notifications are read). */
-class MediaListener : NotificationListenerService()
-
-/** Media that plays in other apps (Spotify, YouTube, …), mirrored from the system media sessions. */
-object ExternalMedia {
-    var title by mutableStateOf("")
-    var artist by mutableStateOf("")
-    var art by mutableStateOf<Bitmap?>(null)
-    var playing by mutableStateOf(false)
-    var active by mutableStateOf(false)
-    private var dismissed = false
-    private var ctrl: MediaController? = null
-    private var started = false
-
-    fun enabled(ctx: Context) = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-
-    private val cb = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) { refresh() }
-        override fun onMetadataChanged(metadata: MediaMetadata?) { refresh() }
-    }
-
-    fun start(ctx: Context) {
-        val app = ctx.applicationContext
-        if (started || !enabled(app)) return
-        runCatching {
-            val msm = app.getSystemService(MediaSessionManager::class.java)
-            val cn = ComponentName(app, MediaListener::class.java)
-            msm.addOnActiveSessionsChangedListener({ l -> pick(app, l.orEmpty()) }, cn, Handler(Looper.getMainLooper()))
-            pick(app, msm.getActiveSessions(cn))
-            started = true
-        }
-    }
-
-    private fun pick(ctx: Context, list: List<MediaController>) {
-        val l = list.filter { it.packageName != ctx.packageName && it.metadata != null }
-        val c = l.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: l.firstOrNull()
-        if (c?.sessionToken != ctrl?.sessionToken) {
-            ctrl?.unregisterCallback(cb)
-            ctrl = c
-            c?.registerCallback(cb, Handler(Looper.getMainLooper()))
-        }
-        refresh()
-    }
-
-    private fun refresh() {
-        val c = ctrl
-        if (c == null) { active = false; playing = false; return }
-        val m = c.metadata
-        val st = c.playbackState?.state
-        title = m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        artist = m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
-        art = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        playing = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
-        if (playing) dismissed = false
-        active = !dismissed && title.isNotEmpty() && st != null && st != PlaybackState.STATE_STOPPED && st != PlaybackState.STATE_NONE
-    }
-
-    fun dismiss() { dismissed = true; active = false; ctrl?.transportControls?.pause() }
-
-    fun toggle() { ctrl?.transportControls?.let { if (playing) it.pause() else it.play() } }
-    fun next() { ctrl?.transportControls?.skipToNext() }
-    fun prev() { ctrl?.transportControls?.skipToPrevious() }
-    fun open() { runCatching { ctrl?.sessionActivity?.send() } }
-}
-
-@Composable
-fun ExternalMiniPlayer() = MiniBar(
-    ExternalMedia.title, ExternalMedia.artist, ExternalMedia.art, ExternalMedia.playing,
-    { ExternalMedia.open() }, { ExternalMedia.prev() }, { ExternalMedia.toggle() }, { ExternalMedia.next() },
-)
-
+/** Floating bar for what a plugin plays (the music plugin). */
 @Composable
 fun MiniBar(
     title: String, artist: String, art: Bitmap?, playing: Boolean,

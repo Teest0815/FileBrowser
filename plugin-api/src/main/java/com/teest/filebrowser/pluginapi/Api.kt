@@ -36,6 +36,8 @@ interface HostApi {
     fun insets(): IntArray
     /** Opens the app's image viewer. */
     fun openImages(paths: List<String>, index: Int)
+    /** Opens a file in the app's matching viewer. */
+    fun openFile(path: String)
     /** Opens the app's folder picker; the callback gets the chosen folder. */
     fun pickFolder(initial: String?, callback: PathCallback)
     /** Pins a home-screen shortcut that opens this plugin. */

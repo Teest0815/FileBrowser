@@ -1,0 +1,7 @@
+-dontwarn javax.annotation.**
+-dontwarn com.teest.filebrowser.pluginapi.**
+-keep class com.teest.filebrowser.network.Entry { *; }
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

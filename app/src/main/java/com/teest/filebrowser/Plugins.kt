@@ -24,6 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,6 +71,21 @@ val PLUGINS: List<PluginInfo> = listOf(
         "Fotos als 3D-Szene durchblättern: Ring, Spirale, Coverflow, Tunnel und mehr. Ordner, Reihenfolge, Tempo und Hintergrund einstellbar, mit Verknüpfung für den Startbildschirm.",
         "com.teest.filebrowser.gallery", "Plugin-Galerie.apk", "com.teest.filebrowser.gallery.Entry", Icons.Filled.Collections, fullscreen = true,
     ),
+    PluginInfo(
+        "storage", "Speicher-Analyse",
+        "Zeigt, was am meisten Platz belegt: Ordner und Dateien nach Größe sortiert mit Balken, zum Hineinklicken. Dateien lassen sich öffnen und löschen.",
+        "com.teest.filebrowser.storage", "Plugin-Speicher.apk", "com.teest.filebrowser.storage.Entry", Icons.Filled.PieChart, fullscreen = true,
+    ),
+    PluginInfo(
+        "cleaner", "Foto-Aufräumer",
+        "Fotos eines Ordners einzeln durchgehen: nach links wischen zum Löschen, nach rechts zum Behalten. Gelöscht wird erst am Ende nach Bestätigung.",
+        "com.teest.filebrowser.cleaner", "Plugin-Aufraeumer.apk", "com.teest.filebrowser.cleaner.Entry", Icons.Filled.CleaningServices, fullscreen = true,
+    ),
+    PluginInfo(
+        "network", "Netzwerk-Zugriff",
+        "Dateien auf FTP- und WebDAV-Servern (PC, NAS, Cloud) durchsuchen, öffnen und herunterladen. Verbindungen werden gespeichert.",
+        "com.teest.filebrowser.network", "Plugin-Netzwerk.apk", "com.teest.filebrowser.network.Entry", Icons.Filled.Dns, fullscreen = true,
+    ),
 )
 
 /** Plugin classes first, except for the system and the shared API, which must be the app's. */
@@ -95,6 +113,7 @@ object PluginManager {
     var closeAction: (() -> Unit)? = null
     var activity: android.app.Activity? = null
     var state: AppState? = null
+    var recents: RecentStore? = null
     @Volatile var insets = intArrayOf(0, 0)
     /** What the loaded plugins currently play (for the floating bar). */
     var now by mutableStateOf<Bundle?>(null)
@@ -280,6 +299,11 @@ private class HostImpl(private val app: Context, private val id: String, private
         val files = paths.map { File(it) }
         st.stack.add(Screen.ImageView(files, index.coerceIn(0, (files.size - 1).coerceAtLeast(0))))
     }
+    override fun openFile(path: String) {
+        val st = PluginManager.state ?: return
+        val rec = PluginManager.recents ?: return
+        openFile(app, st, rec, File(path))
+    }
     override fun pickFolder(initial: String?, callback: com.teest.filebrowser.pluginapi.PathCallback) {
         val st = PluginManager.state ?: return
         st.folderPickCallback = { dir -> callback.onPath(dir.path) }
@@ -320,7 +344,7 @@ class PluginService : Service() {
 
 /** Shows a plugin's own UI inside the app. */
 @Composable
-fun PluginScreen(state: AppState, id: String) {
+fun PluginScreen(state: AppState, recents: RecentStore, id: String) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     PluginManager.colors = remember(cs) {
@@ -333,6 +357,7 @@ fun PluginScreen(state: AppState, id: String) {
     val dens = androidx.compose.ui.platform.LocalDensity.current
     PluginManager.insets = intArrayOf(WindowInsets.statusBars.getTop(dens), WindowInsets.navigationBars.getBottom(dens))
     PluginManager.state = state
+    PluginManager.recents = recents
     val entry = remember(id) { PluginManager.entry(ctx, id) }
     val full = PluginManager.info(id)?.fullscreen == true
     if (entry == null) {
