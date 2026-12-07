@@ -23,24 +23,24 @@ class Entry : PluginEntry {
     override fun createView(context: Context): View {
         val c = host.colors()                       // theme colours of the app (background, onBackground, ..., primary, onPrimary)
         val top = host.insets()[0]; val bottom = host.insets()[1]
-        val text = TextView(context).apply {
+        val title = TextView(context).apply {
             text = "Hallo aus dem Plugin!"
             textSize = 24f
             setTextColor(c[1])
             gravity = Gravity.CENTER
         }
         val button = Button(context).apply {
-            text = "Tippen"
+            this.text = "Tippen"
             setTextColor(c[7]); setBackgroundColor(c[6])
             setOnClickListener { clicks++; host.toast("Getippt: $clicks") }
         }
-        val back = Button(context).apply { text = "Schließen"; setOnClickListener { host.close() } }
+        val back = Button(context).apply { this.text = "Schließen"; setOnClickListener { host.close() } }
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(c.getOrElse(0) { Color.BLACK })
             setPadding(48, top + 48, 48, bottom + 48)
-            addView(text); addView(button); addView(back)
+            addView(title); addView(button); addView(back)
         }
     }
 
