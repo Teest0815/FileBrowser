@@ -29,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -153,9 +153,14 @@ private fun Group(title: String, startOpen: Boolean = false, content: @Composabl
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary)
-        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = MaterialTheme.colorScheme.primary)
+        val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, androidx.compose.animation.core.tween(260), label = "arrow")
+        Icon(Icons.Filled.ExpandMore, null, Modifier.graphicsLayer { rotationZ = rot }, tint = MaterialTheme.colorScheme.primary)
     }
-    if (open) Column(Modifier.padding(bottom = 8.dp), content = content)
+    androidx.compose.animation.AnimatedVisibility(
+        open,
+        enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(280)) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(280)),
+        exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+    ) { Column(Modifier.padding(bottom = 8.dp), content = content) }
     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
 

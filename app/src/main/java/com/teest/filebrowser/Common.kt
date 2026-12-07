@@ -406,8 +406,9 @@ fun FileRow(
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        AnimatedVisibility(!selecting) {
-            Box {
+        // fixed size, so the row keeps its height when the menu button hides during selection
+        Box(Modifier.size(48.dp)) {
+            if (!selecting) Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
                 DropdownMenu(menu, { menu = false }) {
                     if (f.isFile) {

@@ -180,6 +180,9 @@
             </intent-filter>
         </service>
 
+        <!-- lets Play services fetch the text recognition model in the background -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

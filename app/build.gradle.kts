@@ -85,6 +85,7 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1") // OCR, model comes from the Play services
     implementation("com.github.NorthernCaptain:TAndroidLame:1.1") { // LAME MP3 encoder
         exclude(group = "com.android.support")
     }
