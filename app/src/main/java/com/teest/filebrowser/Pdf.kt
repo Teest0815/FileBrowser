@@ -598,10 +598,13 @@ private fun PdfPageContent(
                 }
             }
         }
-        if (textLines.isNotEmpty()) Box(
-            Modifier.align(Alignment.Center).size(with(androidx.compose.ui.platform.LocalDensity.current) { (pw * fit).toDp() }, with(androidx.compose.ui.platform.LocalDensity.current) { (ph * fit).toDp() })
-                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offX; translationY = offY },
-        ) { androidx.compose.runtime.key(selKey) { TextOverlay(textLines, pw * fit, ph * fit) } }
+        if (textLines.isNotEmpty()) androidx.compose.runtime.key(selKey) {
+            PlacedTextOverlay(
+                textLines,
+                { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
+                pw * fit * scale, ph * fit * scale,
+            )
+        }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
         if (widgets.isNotEmpty()) PdfFormOverlay(widgets, form!!, onFormEdit, pw, ph, fit, w, h, { scale }, { offX }, { offY })
         PdfEditOverlay(edit, index, editMode, pw, ph, fit, w, h, { scale }, { offX }, { offY })

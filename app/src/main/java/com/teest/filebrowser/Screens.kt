@@ -252,6 +252,12 @@ fun dirTransition(deeperThan: (initial: File, target: File) -> Boolean): android
 
 fun isDeeper(initial: File, target: File) = target.path.length >= initial.path.length
 
+/** Like [isDeeper], but switching between storages follows the order of the storage chips (left to right). */
+fun deeperAcross(state: AppState, initial: File, target: File): Boolean {
+    val a = state.volumes.indexOf(state.volumeOf(initial)); val b = state.volumes.indexOf(state.volumeOf(target))
+    return if (a != b) b > a else isDeeper(initial, target)
+}
+
 // ───────────────────────── Category + Search ─────────────────────────
 
 @Composable

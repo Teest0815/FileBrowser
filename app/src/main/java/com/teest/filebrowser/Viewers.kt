@@ -313,15 +313,11 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
             )
         }
         val dd = d
-        if (textLines.isNotEmpty() && dd != null) {
+        // only while the picture is upright; a rotated picture would need rotated text
+        if (textLines.isNotEmpty() && dd != null && quarterTurns % 4 == 0 && angle == 0f) {
             val iw = dd.first.toFloat(); val ih = dd.second.toFloat()
-            val f0 = minOf(w / iw, h / ih)
-            val dens = androidx.compose.ui.platform.LocalDensity.current
-            Box(mod, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(with(dens) { (iw * f0).toDp() }, with(dens) { (ih * f0).toDp() })) {
-                    TextOverlay(textLines, iw * f0, ih * f0)
-                }
-            }
+            val sc = minOf(w / iw, h / ih) * scale
+            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc)
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
     }

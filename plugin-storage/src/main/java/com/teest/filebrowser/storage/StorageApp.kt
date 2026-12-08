@@ -3,6 +3,8 @@ package com.teest.filebrowser.storage
 import android.os.Environment
 import android.os.StatFs
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,6 +57,25 @@ private suspend fun dirSize(root: File): Long = withContext(Dispatchers.IO) {
     total
 }
 
+/** Path as clickable parts, like in the file browser. */
+@Composable
+private fun Crumbs() {
+    val parts = remember(St.dir) {
+        val l = ArrayList<File>()
+        var f: File? = St.dir
+        while (f != null && f.path.startsWith(St.root.path)) { l.add(0, f); if (f.path == St.root.path) break; f = f.parentFile }
+        l
+    }
+    val scroll = rememberScrollState()
+    LaunchedEffect(St.dir) { kotlinx.coroutines.delay(50); scroll.animateScrollTo(scroll.maxValue) }
+    Row(Modifier.horizontalScroll(scroll).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        parts.forEachIndexed { i, p ->
+            if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ St.dir = p }) { Text(if (p.path == St.root.path) "Speicher" else p.name) }
+        }
+    }
+}
+
 @Composable
 fun StorageApp() {
     val scope = rememberCoroutineScope()
@@ -78,10 +99,11 @@ fun StorageApp() {
     val max = sorted.maxOfOrNull { it.size }?.coerceAtLeast(1L) ?: 1L
     val total = rows.sumOf { it.size.coerceAtLeast(0L) }
 
-    KitScreen("Speicher-Analyse", onBack = { if (St.dir != St.root) St.dir = St.dir.parentFile ?: St.root else Kit.host.close() }) {
+    // the arrow at the top leaves the plugin; the path bar and the system back button move inside the folders
+    KitScreen("Speicher-Analyse") {
         Column(Modifier.fillMaxSize()) {
+            Crumbs()
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(St.dir.path, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     (if (busy) "Wird berechnet … " else "") + "Belegt hier: ${fmt(total)}",
                     style = MaterialTheme.typography.titleMedium,

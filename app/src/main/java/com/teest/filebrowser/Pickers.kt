@@ -65,7 +65,7 @@ fun FilePickerScreen(state: AppState, tool: ConvertTool) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             VolumeChips(state, dir) { state.pickDir = it.root }
             Breadcrumbs(dir, vol.root) { state.pickDir = it }
-            AnimatedContent(dir, transitionSpec = dirTransition(::isDeeper), label = "pickDir") { d ->
+            AnimatedContent(dir, transitionSpec = dirTransition { a, b -> deeperAcross(state, a, b) }, label = "pickDir") { d ->
                 val items = remember(d) {
                     listDir(d, false, SortMode.Name).filter { it.isDirectory || tool.exts == null || it.ext in tool.exts }
                 }
@@ -110,14 +110,18 @@ fun FolderPickerScreen(state: AppState) {
         topBar = { BackTopBar("Speicherort wählen", { state.pop() }) },
         bottomBar = {
             Surface(tonalElevation = 4.dp) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                Text(dir.path.removePrefix(vol.root.path).ifEmpty { "/" }.let { vol.name + (if (it == "/") "" else it) },
+                    Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ newFolder = true }) { Text("Neuer Ordner") }
                     Button({
                         val cb = state.folderPickCallback
                         if (cb != null) { cb(dir); state.folderPickCallback = null } else state.exportDir = dir
                         state.pop()
-                    }, Modifier.weight(1f)) { Text("Hier speichern") }
+                    }, Modifier.weight(1f)) { Text("Diesen Ordner wählen") }
+                }
                 }
             }
         },
@@ -125,7 +129,7 @@ fun FolderPickerScreen(state: AppState) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             VolumeChips(state, dir) { state.pickDir = it.root }
             Breadcrumbs(dir, vol.root) { state.pickDir = it }
-            AnimatedContent(dir, transitionSpec = dirTransition(::isDeeper), label = "folderDir") { d ->
+            AnimatedContent(dir, transitionSpec = dirTransition { a, b -> deeperAcross(state, a, b) }, label = "folderDir") { d ->
                 val folders = remember(d, tick) { listDir(d, false, SortMode.Name).filter { it.isDirectory } }
                 if (folders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Keine Unterordner", color = MaterialTheme.colorScheme.onSurfaceVariant)

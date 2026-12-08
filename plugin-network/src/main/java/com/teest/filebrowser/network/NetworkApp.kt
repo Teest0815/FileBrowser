@@ -3,6 +3,8 @@ package com.teest.filebrowser.network
 import android.content.Context
 import android.os.Environment
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,7 +45,7 @@ object Net {
         val arr = runCatching { JSONArray(prefs(ctx).getString("conns", "[]")) }.getOrDefault(JSONArray())
         conns = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
             Conn(it.getString("id"), it.getString("name"), it.getString("type"), it.getString("host"), it.optInt("port", 0),
-                it.optString("user"), it.optString("pass"), it.optString("path"))
+                it.optString("user"), it.optString("pass"), it.optString("path"), it.optBoolean("trust", false))
         }
     }
 
@@ -51,14 +53,22 @@ object Net {
         conns = list
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("host", it.host).put("port", it.port)
-            .put("user", it.user).put("pass", it.pass).put("path", it.path)) }
+            .put("user", it.user).put("pass", it.pass).put("path", it.path).put("trust", it.trustAll)) }
         prefs(ctx).edit().putString("conns", arr.toString()).apply()
     }
 }
 
-private fun parentOf(path: String, dav: Boolean): String {
+private fun typeName(t: String) = when (t) { "ftp" -> "FTP"; "ftps" -> "FTPS"; "sftp" -> "SFTP"; "smb" -> "SMB"; else -> "WebDAV" }
+
+private fun parentOf(path: String, type: String): String {
     val p = path.trimEnd('/').substringBeforeLast('/', "")
-    return if (p.isEmpty()) "/" else if (dav) "$p/" else p
+    return when {
+        type == "smb" -> p
+        type == "sftp" && path.trimEnd('/').contains('/').not() -> "."
+        p.isEmpty() -> "/"
+        type == "webdav" -> "$p/"
+        else -> p
+    }
 }
 
 private fun fmt(b: Long): String = when {
@@ -95,7 +105,7 @@ private fun ConnList() {
                     Icon(Icons.Filled.Dns, null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
-                        Text((if (c.type == "ftp") "FTP · " else "WebDAV · ") + c.host, style = MaterialTheme.typography.bodySmall,
+                        Text(typeName(c.type) + " · " + c.host, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton({ edit = c }) { Icon(Icons.Filled.Edit, "Bearbeiten") }
@@ -117,21 +127,27 @@ private fun ConnDialog(old: Conn?, onClose: () -> Unit) {
     var user by remember { mutableStateOf(old?.user ?: "") }
     var pass by remember { mutableStateOf(old?.pass ?: "") }
     var path by remember { mutableStateOf(old?.path ?: "") }
+    var trust by remember { mutableStateOf(old?.trustAll ?: false) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (old == null) "Neue Verbindung" else "Verbindung bearbeiten") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(type == "ftp", { type = "ftp" }, { Text("FTP") })
-                    FilterChip(type == "webdav", { type = "webdav" }, { Text("WebDAV") })
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ftp", "ftps", "sftp", "smb", "webdav").forEach { t ->
+                        FilterChip(type == t, { type = t }, { Text(typeName(t)) })
+                    }
                 }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(host, { host = it }, singleLine = true,
-                    label = { Text(if (type == "ftp") "Server (z. B. 192.168.1.5)" else "Adresse (z. B. https://cloud.de/remote.php/dav/files/ich/)") })
-                if (type == "ftp") {
-                    OutlinedTextField(port, { port = it.filter { ch -> ch.isDigit() } }, label = { Text("Port (leer = 21)") }, singleLine = true)
-                    OutlinedTextField(path, { path = it }, label = { Text("Startordner (leer = /)") }, singleLine = true)
+                    label = { Text(if (type == "webdav") "Adresse (z. B. https://cloud.de/remote.php/dav/files/ich/)" else "Server (z. B. 192.168.1.5)") })
+                if (type != "webdav") OutlinedTextField(port, { port = it.filter { ch -> ch.isDigit() } }, singleLine = true,
+                    label = { Text("Port (leer = " + when (type) { "ftp" -> "21"; "ftps" -> "21, implizit 990"; "sftp" -> "22"; else -> "445" } + ")") })
+                if (type != "webdav") OutlinedTextField(path, { path = it }, singleLine = true,
+                    label = { Text(if (type == "smb") "Freigabe/Ordner (z. B. Daten/Fotos)" else "Startordner (leer = Hauptordner)") })
+                if (type == "ftps" || type == "webdav") Row(Modifier.clickable { trust = !trust }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(trust, { trust = it })
+                    Text("Zertifikat nicht prüfen (selbstsigniert)", style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedTextField(user, { user = it }, label = { Text("Benutzer") }, singleLine = true)
                 OutlinedTextField(pass, { pass = it }, label = { Text("Passwort") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
@@ -141,8 +157,8 @@ private fun ConnDialog(old: Conn?, onClose: () -> Unit) {
         },
         confirmButton = {
             TextButton({
-                if (host.isBlank()) return@TextButton
-                val c = Conn(old?.id ?: java.util.UUID.randomUUID().toString(), name.ifBlank { host }, type, host.trim(), port.toIntOrNull() ?: 0, user, pass, path)
+                if (host.isBlank() || (type == "smb" && path.isBlank())) return@TextButton
+                val c = Conn(old?.id ?: java.util.UUID.randomUUID().toString(), name.ifBlank { host }, type, host.trim(), port.toIntOrNull() ?: 0, user, pass, path, trust)
                 Net.save(Kit.app, if (old == null) Net.conns + c else Net.conns.map { if (it.id == old.id) c else it })
                 onClose()
             }) { Text("Speichern") }
@@ -154,7 +170,6 @@ private fun ConnDialog(old: Conn?, onClose: () -> Unit) {
 @Composable
 private fun Browser(c: Conn) {
     val scope = rememberCoroutineScope()
-    val dav = c.type != "ftp"
     var items by remember(c, Net.path) { mutableStateOf<List<RemoteFile>?>(null) }
     var err by remember(c, Net.path) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -162,7 +177,7 @@ private fun Browser(c: Conn) {
 
     fun up() {
         if (Net.path.trimEnd('/') == start.trimEnd('/') || Net.path == "/" || Net.path.isEmpty()) Net.cur = null
-        else Net.path = parentOf(Net.path, dav)
+        else Net.path = parentOf(Net.path, c.type)
     }
     KitBackHandler { up() }
 

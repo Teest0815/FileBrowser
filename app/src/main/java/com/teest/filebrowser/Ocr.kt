@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -103,5 +104,18 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
             }
         }
     }
+    }
+}
+
+/**
+ * The overlay in real screen pixels: [left]/[top] is where the page or picture starts inside its container.
+ * (A scaling graphicsLayer would move the system's selection handles to wrong places, so the size is really changed.)
+ */
+@Composable
+fun PlacedTextOverlay(lines: List<TextLine>, left: () -> Float, top: () -> Float, wPx: Float, hPx: Float) {
+    if (lines.isEmpty() || wPx <= 0f || hPx <= 0f) return
+    val d = LocalDensity.current
+    Box(Modifier.offset { IntOffset(left().toInt(), top().toInt()) }.requiredSize(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
+        TextOverlay(lines, wPx, hPx)
     }
 }

@@ -35,8 +35,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = appSigning
         }
@@ -56,6 +56,12 @@ android {
         }
     }
     buildFeatures { compose = true }
+    packaging {
+        resources {
+            excludes += listOf("META-INF/versions/**", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST",
+                "META-INF/*.kotlin_module", "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/MANIFEST.MF")
+        }
+    }
 }
 
 dependencies {
@@ -68,5 +74,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation(project(":plugin-kit"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:0.2.20")      // SFTP
+    implementation("com.hierynomus:smbj:0.13.0")          // SMB
     compileOnly(project(":plugin-api"))
 }
