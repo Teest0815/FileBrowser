@@ -528,17 +528,24 @@ private fun PdfPageContent(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     var multi = false; var lastUp = down.uptimeMillis; var lastPos = down.position
+                    var held = false   // finger rests long enough: it belongs to the text selection, not to panning
                     var decided = false; var horizontal = false
                     var accX = 0f; var accY = 0f
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.count { it.pressed }
                         if (pressed >= 2) multi = true
-                        event.changes.firstOrNull()?.let { lastUp = it.uptimeMillis; lastPos = it.position }
+                        event.changes.firstOrNull()?.let {
+                            if (!held && !multi && it.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis &&
+                                hypot(lastPos.x - down.position.x, lastPos.y - down.position.y) < slop) held = true
+                            lastUp = it.uptimeMillis; lastPos = it.position
+                        }
                         if (pressed >= 2) {
                             applyTransform(event.calculateZoom(), event.calculatePan(), event.calculateCentroid(useCurrent = true))
                             event.changes.forEach { it.consume() }
                             decided = true; horizontal = true
+                        } else if (pressed == 1 && held && !editMode) {
+                            // long press + drag: extends the text selection, the page stays where it is
                         } else if (pressed == 1 && editMode && edit.pen != null) {
                             // drawing with the pen / marker: the finger belongs to the drawing layer
                         } else if (pressed == 1) {

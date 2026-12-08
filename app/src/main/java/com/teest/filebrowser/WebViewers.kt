@@ -88,6 +88,7 @@ fun WebPage(
             WebView(c).apply {
                 settings.javaScriptEnabled = js
                 settings.domStorageEnabled = js && storage
+                @Suppress("DEPRECATION") run { settings.databaseEnabled = js && storage }
                 settings.allowFileAccess = true
                 @Suppress("DEPRECATION") run {
                     settings.allowFileAccessFromFileURLs = storage && js
@@ -155,7 +156,7 @@ fun WebPage(
             }
         },
         update = { if (it.tag != url) { it.tag = url; it.loadUrl(url) } },
-        onRelease = { it.destroy() },
+        onRelease = { runCatching { android.webkit.CookieManager.getInstance().flush() }; it.destroy() },
     )
 }
 

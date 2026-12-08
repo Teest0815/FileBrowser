@@ -25,7 +25,15 @@ class FilesApp : Application(), ImageLoaderFactory {
         super.onCreate()
         clearAppCache(this)
         PluginManager.loadCustom(this)
-        // WebView leaves its profile folders behind after every document/mail/e-book; nothing in them is needed
-        runCatching { listOf("app_webview", "app_textures", "app_hws_webview").forEach { java.io.File(dataDir, it).deleteRecursively() } }
+        // WebView leaves a lot behind after every document/mail/e-book; only what HTML pages saved themselves
+        // (localStorage, IndexedDB, databases, cookies) stays
+        runCatching {
+            val keep = setOf("Local Storage", "IndexedDB", "databases", "File System", "Cookies", "Cookies-journal", "Session Storage")
+            java.io.File(dataDir, "app_webview").listFiles()?.forEach { top ->
+                if (top.name != "Default") top.deleteRecursively()
+                else top.listFiles()?.forEach { if (it.name !in keep) it.deleteRecursively() }
+            }
+            listOf("app_textures", "app_hws_webview").forEach { java.io.File(dataDir, it).deleteRecursively() }
+        }
     }
 }

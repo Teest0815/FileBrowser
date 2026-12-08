@@ -254,10 +254,18 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
             fun clampTo(o: Float, content: Float, view: Float) =
                 if (content <= view) 0f else o.coerceIn(-(content - view) / 2f, (content - view) / 2f)
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val down0 = awaitFirstDown(requireUnconsumed = false)
+                var held = false; var multi0 = false; var prev = down0.position
                 do {
                     val ev = awaitPointerEvent()
                     val n = ev.changes.count { it.pressed }
+                    if (n >= 2) multi0 = true
+                    ev.changes.firstOrNull()?.let {
+                        if (!held && !multi0 && it.uptimeMillis - down0.uptimeMillis >= viewConfiguration.longPressTimeoutMillis &&
+                            kotlin.math.hypot(prev.x - down0.position.x, prev.y - down0.position.y) < viewConfiguration.touchSlop) held = true
+                        prev = it.position
+                    }
+                    if (held && n == 1) continue   // long press + drag belongs to the text selection
                     if (n >= 2 || scale > 1.01f) {
                         val zoom = if (n >= 2) ev.calculateZoom() else 1f
                         val pan = ev.calculatePan()

@@ -25,7 +25,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** One line of text with its position on the page / picture (all values 0..1 of the width / height). */
-class TextLine(val text: String, val l: Float, val t: Float, val r: Float, val b: Float)
+class TextLine(val text: String, val l: Float, val t: Float, val r: Float, val b: Float, val eol: Boolean = false)
 
 /** Reads the text of a picture with Google's on-device recognizer (comes with the Play services, so it adds no size to the app). */
 suspend fun recognizeLines(bmp: Bitmap): List<TextLine> = suspendCancellableCoroutine { cont ->
@@ -36,8 +36,11 @@ suspend fun recognizeLines(bmp: Bitmap): List<TextLine> = suspendCancellableCoro
             .addOnSuccessListener { res ->
                 val out = ArrayList<TextLine>()
                 for (b in res.textBlocks) for (ln in b.lines) {
-                    val r = ln.boundingBox ?: continue
-                    if (ln.text.isNotBlank()) out.add(TextLine(ln.text, r.left / w, r.top / h, r.right / w, r.bottom / h))
+                    val els = ln.elements.filter { it.boundingBox != null && it.text.isNotBlank() }
+                    els.forEachIndexed { i, el ->
+                        val r = el.boundingBox!!
+                        out.add(TextLine(el.text, r.left / w, r.top / h, r.right / w, r.bottom / h, i == els.lastIndex))
+                    }
                 }
                 if (cont.isActive) cont.resume(out)
             }
@@ -45,26 +48,34 @@ suspend fun recognizeLines(bmp: Bitmap): List<TextLine> = suspendCancellableCoro
     } catch (_: Throwable) { if (cont.isActive) cont.resume(emptyList()) }
 }
 
-/** Splits the characters of a PDF page into lines. */
+/**
+ * Splits the characters of a PDF page into words. Every word is placed on its own (justified text has uneven gaps, so one
+ * block per line would put the selection in the wrong place).
+ */
 fun pdfLines(pt: PageText): List<TextLine> {
     val out = ArrayList<TextLine>()
     val sb = StringBuilder()
     var l = 0f; var t = 0f; var r = 0f; var b = 0f; var has = false
     fun flush() {
-        val s = sb.toString().trim()
-        if (has && s.isNotEmpty()) out.add(TextLine(s, l, t, r, b))
+        if (has && sb.isNotEmpty()) out.add(TextLine(sb.toString(), l, t, r, b))
         sb.setLength(0); has = false
     }
     for (k in pt.text.indices) {
         val c = pt.rects.getOrNull(k)
-        if (c == null) { if (sb.isNotEmpty()) sb.append(' '); continue }
+        val ch = pt.text[k]
+        if (c == null || ch.isWhitespace()) { flush(); continue }
         if (has && kotlin.math.abs((t + b) / 2 - (c[1] + c[3]) / 2) > (b - t) * 0.6f) flush()
         if (!has) { l = c[0]; t = c[1]; r = c[2]; b = c[3]; has = true }
         else { l = minOf(l, c[0]); r = maxOf(r, c[2]); t = minOf(t, c[1]); b = maxOf(b, c[3]) }
-        sb.append(pt.text[k])
+        sb.append(ch)
     }
     flush()
-    return out
+    // the last word of a line ends with a line break (so copied text keeps its lines)
+    return out.mapIndexed { i, w ->
+        val n = out.getOrNull(i + 1)
+        val eol = n == null || kotlin.math.abs((w.t + w.b) / 2 - (n.t + n.b) / 2) > (w.b - w.t) * 0.6f
+        if (eol) TextLine(w.text, w.l, w.t, w.r, w.b, true) else w
+    }
 }
 
 /**
@@ -84,19 +95,17 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
             for (ln in lines) {
                 val lw = (ln.r - ln.l) * wPx
                 val lh = (ln.b - ln.t) * hPx
-                if (!(lw >= 2f && lh >= 2f) || lw.isNaN() || lh.isNaN()) continue
-                // the font size is chosen so the text is exactly as wide as the line in the picture (no transforms,
-                // which the selection code cannot handle well); the line height gives the full height
-                val fs0 = lh * 0.8f
-                val natural = remember(ln, wPx, hPx) {
-                    measurer.measure(ln.text, TextStyle(fontSize = with(d) { fs0.toSp() }), softWrap = false, maxLines = 1).size.width.toFloat()
+                if (!(lw >= 1f && lh >= 2f) || lw.isNaN() || lh.isNaN()) continue
+                // width of the word at a fixed reference size (measured once); the font size is then chosen so the word
+                // is exactly as wide as in the page. No transforms, which the selection handles cannot follow.
+                val ref = remember(ln.text) {
+                    measurer.measure(ln.text, TextStyle(fontSize = with(d) { 100f.toSp() }), softWrap = false, maxLines = 1).size.width.toFloat()
                 }
-                val fs = if (natural > 0f) (fs0 * lw / natural).coerceIn(fs0 * 0.2f, fs0 * 5f) else fs0
-                val style = remember(ln, wPx, hPx, fs) {
-                    TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() })
-                }
+                val fs = if (ref > 0f) (100f * lw / ref).coerceIn(lh * 0.15f, lh * 3f) else lh * 0.8f
                 Text(
-                    ln.text, style = style, softWrap = false, maxLines = 1,
+                    ln.text + if (ln.eol) "\n" else " ",
+                    style = TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() }),
+                    softWrap = false, maxLines = 1,
                     modifier = Modifier
                         .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx).toInt()) }
                         .wrapContentWidth(Alignment.Start, unbounded = true),

@@ -3,14 +3,18 @@ package com.teest.filebrowser.cleaner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,14 +71,7 @@ fun CleanerApp() {
     }) {
         when {
             Cl.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            Cl.folder == null -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Fotos durchgehen und aussortieren", style = MaterialTheme.typography.titleMedium)
-                    Text("Nach links wischen = löschen, nach rechts = behalten. Gelöscht wird erst am Ende nach Bestätigung.",
-                        Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button({ pickFolder() }) { Text("Ordner wählen") }
-                }
-            }
+            Cl.folder == null -> StartScreen()
             Cl.files.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("In diesem Ordner sind keine Fotos.")
@@ -88,59 +85,129 @@ fun CleanerApp() {
 }
 
 @Composable
+private fun StartScreen() {
+    val scope = rememberCoroutineScope()
+    val root = android.os.Environment.getExternalStorageDirectory()
+    val quick = remember {
+        listOf("DCIM/Camera", "DCIM", "Pictures", "Pictures/Screenshots", "DCIM/Screenshots", "Download", "WhatsApp/Media/WhatsApp Images")
+            .map { File(root, it) }.filter { it.isDirectory }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(32.dp))
+        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(96.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Text("Fotos aussortieren", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
+        Text("Wische durch deine Fotos: nach links zum Löschen, nach rechts zum Behalten. Gelöscht wird erst am Ende, nach deiner Bestätigung.",
+            Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        quick.forEach { f ->
+            FilledTonalButton({ scope.launch { Cl.load(f.path) } }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Icon(Icons.Filled.Folder, null); Spacer(Modifier.width(10.dp))
+                Text(f.path.removePrefix(root.path + "/"), Modifier.weight(1f))
+            }
+        }
+        OutlinedButton({ pickFolder() }, Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(10.dp)); Text("Anderen Ordner wählen")
+        }
+    }
+}
+
+@Composable
 private fun Swipe() {
     val scope = rememberCoroutineScope()
     val file = Cl.files[Cl.index]
+    val next = Cl.files.getOrNull(Cl.index + 1)
     val offX = remember(Cl.index) { Animatable(0f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     fun decide(delete: Boolean) {
         scope.launch {
-            offX.animateTo(if (delete) -1500f else 1500f, tween(180))
+            offX.animateTo(if (delete) -1500f else 1500f, tween(200))
             if (delete) Cl.marked.add(file)
             Cl.index++
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        Text("${Cl.index + 1} / ${Cl.files.size} · ${Cl.marked.size} zum Löschen", Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LinearProgressIndicator({ Cl.index.toFloat() / Cl.files.size }, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${Cl.index + 1} von ${Cl.files.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            if (Cl.marked.isNotEmpty()) Surface(shape = androidx.compose.foundation.shape.CircleShape, color = Color(0x33E53935)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Delete, null, Modifier.size(16.dp), tint = Color(0xFFE53935))
+                    Text(" ${Cl.marked.size}", color = Color(0xFFE53935), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        val a = min(1f, abs(offX.value) / 320f)
+        val tint = if (offX.value < 0) Color(0xFFE53935) else Color(0xFF43A047)
         Box(
-            Modifier.weight(1f).fillMaxWidth().pointerInput(file) {
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).pointerInput(file) {
+                var passed = false
                 detectHorizontalDragGestures(
+                    onDragStart = { passed = false },
                     onDragEnd = {
                         val x = offX.value
                         if (abs(x) > 260f) decide(x < 0) else scope.launch { offX.animateTo(0f, spring()) }
                     },
                     onDragCancel = { scope.launch { offX.animateTo(0f, spring()) } },
-                ) { c, dx -> c.consume(); scope.launch { offX.snapTo(offX.value + dx) } }
+                ) { c, dx ->
+                    c.consume()
+                    scope.launch { offX.snapTo(offX.value + dx) }
+                    val over = abs(offX.value) > 260f
+                    if (over && !passed) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    passed = over
+                }
             },
         ) {
-            AsyncImage(
-                file, file.name, Kit.imageLoader,
-                Modifier.fillMaxSize().padding(8.dp)
-                    .graphicsLayer { translationX = offX.value; rotationZ = offX.value / 60f }
+            // the next photo waits behind the current one
+            if (next != null) Card(
+                Modifier.fillMaxSize().padding(vertical = 4.dp).graphicsLayer { val k = 0.94f + 0.06f * a; scaleX = k; scaleY = k; alpha = 0.5f + 0.5f * a },
+                shape = RoundedCornerShape(28.dp),
+            ) { AsyncImage(next, null, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            Card(
+                Modifier.fillMaxSize().padding(vertical = 4.dp)
+                    .graphicsLayer { translationX = offX.value; rotationZ = offX.value / 70f }
                     .clickable { Kit.host.openImages(listOf(file.path), 0) },
-                contentScale = ContentScale.Fit,
-            )
-            val a = min(1f, abs(offX.value) / 300f)
-            if (a > 0.05f) Text(
-                if (offX.value < 0) "LÖSCHEN" else "BEHALTEN",
-                Modifier.align(Alignment.Center).graphicsLayer { alpha = a },
-                color = if (offX.value < 0) Color(0xFFE53935) else Color(0xFF43A047),
-                style = MaterialTheme.typography.displaySmall,
+                shape = RoundedCornerShape(28.dp),
+                border = if (a > 0.05f) androidx.compose.foundation.BorderStroke(4.dp, tint.copy(alpha = a)) else null,
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(file, file.name, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    if (a > 0.05f) {
+                        Box(Modifier.fillMaxSize().background(tint.copy(alpha = 0.25f * a)))
+                        Icon(
+                            if (offX.value < 0) Icons.Filled.Delete else Icons.Filled.Favorite, null,
+                            Modifier.align(if (offX.value < 0) Alignment.TopEnd else Alignment.TopStart).padding(24.dp).size(56.dp).graphicsLayer { alpha = a },
+                            tint = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(file.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(
+                java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(file.lastModified())) + " · " + fmt(file.length()),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Row(
-            Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp, top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledIconButton({ decide(true) }, Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE53935))) {
-                Icon(Icons.Filled.Close, "Löschen", tint = Color.White)
+            FilledIconButton({ decide(true) }, Modifier.size(72.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE53935))) {
+                Icon(Icons.Filled.Delete, "Löschen", Modifier.size(32.dp), tint = Color.White)
             }
-            IconButton({
+            FilledTonalIconButton({
                 if (Cl.index > 0) { Cl.index--; Cl.marked.remove(Cl.files[Cl.index]) }
-            }, enabled = Cl.index > 0) { Icon(Icons.AutoMirrored.Filled.Undo, "Rückgängig") }
-            FilledIconButton({ decide(false) }, Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF43A047))) {
-                Icon(Icons.Filled.Check, "Behalten", tint = Color.White)
+            }, Modifier.size(48.dp), enabled = Cl.index > 0) { Icon(Icons.AutoMirrored.Filled.Undo, "Rückgängig") }
+            FilledIconButton({ decide(false) }, Modifier.size(72.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF43A047))) {
+                Icon(Icons.Filled.Favorite, "Behalten", Modifier.size(32.dp), tint = Color.White)
             }
         }
     }
