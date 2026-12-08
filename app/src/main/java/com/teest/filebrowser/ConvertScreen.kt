@@ -20,12 +20,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,24 +81,40 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
             label = "convertTool",
         ) { t ->
             if (t == null) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item {
-                        Text("Ergebnisse speicherst du in einem Ordner deiner Wahl.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Wähle, was du umwandeln möchtest. Die Ergebnisse speicherst du in einem Ordner deiner Wahl.",
+                            Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    itemsIndexed(ConvertTool.entries.toList()) { i, c ->
-                        Appear("tool:${c.name}", i * 60, Modifier) {
-                            Card(
-                                Modifier.fillMaxWidth().clickable {
-                                    state.convertTool = c; state.convertInputs = emptyList(); state.convertResults = emptyList()
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            ) {
-                                Column(Modifier.padding(18.dp)) {
-                                    Text(c.title, style = MaterialTheme.typography.titleMedium)
-                                    Text(c.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    var n = 0
+                    GROUPS.forEach { (title, tools) ->
+                        item(key = "h:$title") {
+                            Text(title, Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp), style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(tools, key = { it.name }) { c ->
+                            val i = n++
+                            Appear("tool:${c.name}", i * 40, Modifier) {
+                                Surface(
+                                    Modifier.fillMaxWidth().clickable {
+                                        state.convertTool = c; state.convertInputs = emptyList(); state.convertResults = emptyList()
+                                    },
+                                    shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(40.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(toolIcon(c), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                            }
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(c.title, style = MaterialTheme.typography.titleSmall)
+                                            Text(c.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -102,14 +125,17 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(t.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+                    var step = 1
                     t.formats?.let { fl ->
                         val cur = if (format in fl) format else fl[0]
+                        Step(step++, if (t == ConvertTool.ToMp3) "Qualität" else if (t == ConvertTool.ZipCreate) "Archivformat" else if (t == ConvertTool.ImageResize) "Neue Größe" else "Zielformat")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             fl.forEach { f -> FilterChip(cur == f, { format = f }, { Text(f) }) }
                         }
                     }
 
                     // input files – chosen in the app's own browser
+                    Step(step++, "Dateien")
                     OutlinedButton({
                         state.pickDir = state.convertInputs.firstOrNull()?.parentFile ?: state.volumes[0].root
                         state.stack.add(Screen.FilePicker(t))
@@ -128,6 +154,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                     }
 
                     // export location
+                    Step(step, "Speicherort")
                     Card(
                         Modifier.fillMaxWidth().clickable {
                             state.pickDir = if (state.exportDir.exists()) state.exportDir else state.volumes[0].root
@@ -170,7 +197,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Konvertieren") }
+                    ) { Text(if (busy) "Wird konvertiert …" else "Konvertieren") }
 
                     AnimatedVisibility(busy) { AppCircularProgress() }
 
@@ -193,5 +220,38 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+private val GROUPS: List<Pair<String, List<ConvertTool>>> = listOf(
+    "Bilder" to listOf(ConvertTool.ImageFormat, ConvertTool.ImageResize, ConvertTool.ImagesToPdf),
+    "Dokumente & PDF" to listOf(ConvertTool.DocToPdf, ConvertTool.TextToPdf, ConvertTool.PdfToImages, ConvertTool.DocToText, ConvertTool.DocToHtml, ConvertTool.TableToCsv),
+    "Archive" to listOf(ConvertTool.ZipCreate, ConvertTool.ZipExtract, ConvertTool.ArchiveToZip),
+    "Audio & Video" to listOf(ConvertTool.ToMp3),
+)
+
+private fun toolIcon(t: ConvertTool) = when (t) {
+    ConvertTool.ImageFormat -> Icons.Filled.Image
+    ConvertTool.ImageResize -> Icons.Filled.PhotoSizeSelectLarge
+    ConvertTool.ImagesToPdf -> Icons.Filled.Collections
+    ConvertTool.PdfToImages -> Icons.Filled.PictureAsPdf
+    ConvertTool.TextToPdf -> Icons.AutoMirrored.Filled.TextSnippet
+    ConvertTool.DocToPdf -> Icons.Filled.Description
+    ConvertTool.DocToText -> Icons.AutoMirrored.Filled.Notes
+    ConvertTool.DocToHtml -> Icons.Filled.Language
+    ConvertTool.TableToCsv -> Icons.Filled.TableChart
+    ConvertTool.ZipCreate -> Icons.Filled.Archive
+    ConvertTool.ZipExtract -> Icons.Filled.Unarchive
+    ConvertTool.ArchiveToZip -> Icons.Filled.FolderZip
+    ConvertTool.ToMp3 -> Icons.Filled.AudioFile
+}
+
+@Composable
+private fun Step(n: Int, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) {
+            Box(contentAlignment = Alignment.Center) { Text("$n", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary) }
+        }
+        Text(title, style = MaterialTheme.typography.titleSmall)
     }
 }

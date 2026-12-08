@@ -319,11 +319,12 @@ private fun Editor(doc: Doc) {
 
 @Composable
 private fun TBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    // dark symbol on the light container (or the reverse) whatever accent colour is set, plus an outline so the state is always visible
+    // active: very light version of the accent colour with a black symbol; otherwise the normal text colour
     val cs = MaterialTheme.colorScheme
-    IconButton(onClick, Modifier.size(40.dp).then(if (active) Modifier.border(1.5.dp, cs.onSurface, CircleShape) else Modifier), enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
-        containerColor = if (active) cs.surfaceVariant else Color.Transparent,
-        contentColor = cs.onSurface, disabledContentColor = cs.onSurface.copy(alpha = 0.38f))) {
+    val light = androidx.compose.ui.graphics.lerp(cs.primary, Color.White, 0.82f)
+    IconButton(onClick, Modifier.size(40.dp), enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
+        containerColor = if (active) light else Color.Transparent,
+        contentColor = if (active) Color.Black else cs.onSurface, disabledContentColor = cs.onSurface.copy(alpha = 0.38f))) {
         Icon(icon, desc, Modifier.size(22.dp))
     }
 }
