@@ -12,7 +12,15 @@ import android.graphics.pdf.PdfDocument
 import android.media.ExifInterface
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -60,20 +68,38 @@ private class Pager(val pdf: PdfDocument, val numbers: Boolean) {
     }
 }
 
-private fun paintFor(style: Int, bold: Boolean, italic: Boolean): TextPaint {
-    val size = when (style) { 0 -> 26f; 1 -> 18f; else -> 12f }
-    val b = bold || style < 2
-    val face = when { b && italic -> Typeface.BOLD_ITALIC; b -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
-    return TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = Color.BLACK; typeface = Typeface.create(Typeface.SANS_SERIF, face) }
-}
-
-private fun layoutOf(text: String, paint: TextPaint, width: Int, align: Int): StaticLayout =
+private fun layoutOf(text: CharSequence, paint: TextPaint, width: Int, align: Int, spacing: Float = 1.15f): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width))
         .setAlignment(when (align) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL })
-        .setLineSpacing(0f, 1.2f).setIncludePad(false).build()
+        .setLineSpacing(0f, spacing).setIncludePad(false).build()
 
-/** Draws a text layout; long texts continue on the next page line by line. */
-private fun Pager.drawText(l: StaticLayout) {
+private fun fontName(f: Int) = when (f) { 1 -> "serif"; 2 -> "monospace"; else -> "sans-serif" }
+
+private fun basePaint(): TextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f; color = Color.BLACK; typeface = Typeface.SANS_SERIF }
+
+/** The text of a paragraph with all its character formats as spans (StaticLayout understands them). */
+private fun spannable(b: Blk): SpannableStringBuilder {
+    val sb = SpannableStringBuilder(b.text)
+    val cs = b.cs
+    if (cs.size != b.text.length) return sb
+    var i = 0
+    while (i < cs.size) {
+        var j = i; while (j < cs.size && cs[j] == cs[i]) j++
+        val c = cs[i]
+        val fl = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        sb.setSpan(TypefaceSpan(fontName(c.font)), i, j, fl)
+        if (c.bold || c.italic) sb.setSpan(StyleSpan(if (c.bold && c.italic) Typeface.BOLD_ITALIC else if (c.bold) Typeface.BOLD else Typeface.ITALIC), i, j, fl)
+        if (c.underline) sb.setSpan(UnderlineSpan(), i, j, fl)
+        if (c.strike) sb.setSpan(StrikethroughSpan(), i, j, fl)
+        sb.setSpan(ForegroundColorSpan(c.color), i, j, fl)
+        sb.setSpan(AbsoluteSizeSpan(c.size, false), i, j, fl)
+        i = j
+    }
+    return sb
+}
+
+/** Draws a text layout at x; long texts continue on the next page line by line. */
+private fun Pager.drawText(l: StaticLayout, x: Float, w: Float) {
     var i = 0
     while (i < l.lineCount) {
         ensure((l.getLineBottom(i) - l.getLineTop(i)).toFloat())
@@ -82,8 +108,8 @@ private fun Pager.drawText(l: StaticLayout) {
         while (j + 1 < l.lineCount && l.getLineBottom(j + 1) - l.getLineTop(i) <= avail) j++
         val h = (l.getLineBottom(j) - l.getLineTop(i)).toFloat()
         canvas.save()
-        canvas.clipRect(M, y, M + CW, y + h)
-        canvas.translate(M, y - l.getLineTop(i))
+        canvas.clipRect(x, y, x + w, y + h)
+        canvas.translate(x, y - l.getLineTop(i))
         l.draw(canvas)
         canvas.restore()
         y += h
@@ -97,11 +123,22 @@ fun renderPdf(doc: Doc, out: File) {
     val pg = Pager(pdf, doc.pageNumbers)
     try {
         pg.newPage()
-        for (b in doc.blocks) when (b.kind) {
+        var numbered = 0
+        for (b in doc.blocks) { if (b.kind != "text") numbered = 0; when (b.kind) {
             "text" -> {
-                if (b.text.isBlank()) { pg.y += 12f; continue }
-                pg.drawText(layoutOf(b.text, paintFor(b.style, b.bold, b.italic), CW.toInt(), b.align))
-                pg.y += if (b.style == 0) 14f else if (b.style == 1) 10f else 8f
+                numbered = if (b.list == 2) numbered + 1 else 0
+                val indent = if (b.list != 0) 22f else 0f
+                val src: CharSequence = if (b.text.isEmpty()) SpannableStringBuilder(" ").apply {
+                    setSpan(AbsoluteSizeSpan(b.base.size, false), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else spannable(b)
+                val l = layoutOf(src, basePaint(), (CW - indent).toInt(), b.align)
+                if (b.list != 0) {
+                    pg.ensure((l.getLineBottom(0) - l.getLineTop(0)).toFloat())
+                    val mark = layoutOf(if (b.list == 1) "\u2022" else "$numbered.", basePaint().apply { textSize = (b.cs.firstOrNull() ?: b.base).size.toFloat() }, 22, 0)
+                    pg.canvas.save(); pg.canvas.translate(M + 2f, pg.y); mark.draw(pg.canvas); pg.canvas.restore()
+                }
+                pg.drawText(l, M + indent, CW - indent)
+                pg.y += if ((b.cs.maxOfOrNull { it.size } ?: b.base.size) >= 18) 8f else 4f
             }
             "line" -> {
                 pg.ensure(14f)
@@ -129,7 +166,7 @@ fun renderPdf(doc: Doc, out: File) {
                 val fill = Paint().apply { color = Color.rgb(230, 232, 238) }
                 b.rows.forEachIndexed { ri, row ->
                     val head = b.header && ri == 0
-                    val paint = paintFor(2, head, false).apply { textSize = 11f }
+                    val paint = basePaint().apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, if (head) Typeface.BOLD else Typeface.NORMAL) }
                     val ls = (0 until cols).map { c -> layoutOf(row.getOrElse(c) { "" }, paint, (cw - 10f).toInt(), 0) }
                     val h = max(ls.maxOf { it.height }.toFloat(), 14f) + 10f
                     pg.ensure(h)
@@ -142,7 +179,7 @@ fun renderPdf(doc: Doc, out: File) {
                 }
                 pg.y += 12f
             }
-        }
+        } }
         pg.finish()
         out.outputStream().use { pdf.writeTo(it) }
     } finally { pdf.close() }

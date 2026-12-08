@@ -5,3 +5,26 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Libraries that look classes up by name must stay whole; the rest is shrunk away.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod,Exceptions
+-keep class com.jcraft.jsch.** { *; }
+-keep class com.hierynomus.** { *; }
+-keep class net.engio.mbassy.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jcajce.spec.** { *; }
+-keep class com.teest.filebrowser.network.** { *; }
+-dontwarn org.slf4j.**
+-dontwarn javax.**
+-dontwarn java.lang.management.**
+-dontwarn org.ietf.jgss.**
+-dontwarn com.sun.**
+-dontwarn sun.security.**
+-dontwarn org.apache.**
+-dontwarn net.i2p.crypto.**
+-dontwarn com.jcraft.jzlib.**
+-dontwarn org.newsclub.**
+-dontwarn com.jcraft.jsch.**
+-dontwarn com.hierynomus.**
+-ignorewarnings

@@ -22,6 +22,37 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import com.teest.filebrowser.kit.Kit
 import com.teest.filebrowser.kit.KitBackHandler
 import com.teest.filebrowser.kit.KitScreen
@@ -37,6 +68,8 @@ private val EXT = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
 /** Survives leaving the screen (e.g. while picking a folder). */
 private object Pd {
     var doc by mutableStateOf<Doc?>(null)
+    var focus by mutableStateOf<Blk?>(null)          // block the toolbar works on
+    var focusKey by mutableStateOf<Long?>(null)      // block that should get the keyboard
     var imgFolder by mutableStateOf<File?>(null)
     var rev by mutableIntStateOf(0)
 }
@@ -90,7 +123,7 @@ private fun Home() {
 }
 
 // ───────────────────────── Editor ─────────────────────────
-private fun close(d: Doc) { Store.save(d); Pd.doc = null; Pd.rev++ }
+private fun close(d: Doc) { Store.save(d); Pd.doc = null; Pd.focus = null; Pd.rev++ }
 
 private fun pickImageFolder() {
     Kit.host.pickFolder(Pd.imgFolder?.path, object : PathCallback {
@@ -98,11 +131,94 @@ private fun pickImageFolder() {
     })
 }
 
+private val COLORS = listOf(0xFF000000, 0xFF616161, 0xFFD32F2F, 0xFFE64A19, 0xFFF9A825, 0xFF388E3C, 0xFF00897B, 0xFF1976D2, 0xFF512DA8, 0xFFC2185B, 0xFF795548, 0xFFFFFFFF).map { it.toInt() }
+private val PAPER_BLUE = Color(0xFF1976D2)
+
+// ---- text editing: keeps one style per character while the text changes ----
+
+private fun curStyle(b: Blk): CS {
+    val s = b.tfv.selection
+    return if (!s.collapsed) b.cs.getOrNull(s.min) ?: b.base
+    else b.typing ?: b.cs.getOrNull(s.min - 1) ?: b.cs.getOrNull(s.min) ?: b.base
+}
+
+/** Applies a change of look to the selected characters, or to what is typed next when nothing is selected. */
+private fun applyStyle(b: Blk, f: (CS) -> CS) {
+    val s = b.tfv.selection
+    if (!s.collapsed) b.cs = b.cs.mapIndexed { i, c -> if (i >= s.min && i < s.max) f(c) else c }
+    else { val n = f(curStyle(b)); b.typing = n; if (b.text.isEmpty()) b.base = n }
+}
+
+private fun applyAll(b: Blk, f: (CS) -> CS) { b.cs = b.cs.map(f); b.base = f(b.base); b.typing = null }
+
+private fun onEdit(doc: Doc, b: Blk, nv: TextFieldValue) {
+    val old = b.tfv.text; val nt = nv.text
+    if (nt == old) {
+        if (nv.selection != b.tfv.selection) b.typing = null
+        b.tfv = nv; return
+    }
+    val m = minOf(old.length, nt.length)
+    var p = 0; while (p < m && old[p] == nt[p]) p++
+    var s = 0; while (s < m - p && old[old.length - 1 - s] == nt[nt.length - 1 - s]) s++
+    val ins = nt.length - p - s
+    val st = b.typing ?: b.cs.getOrNull(p - 1) ?: b.cs.getOrNull(p) ?: b.base
+    val cs = b.cs.subList(0, p) + List(ins) { st } + b.cs.subList(old.length - s, old.length)
+    if (nt.isEmpty()) b.base = st
+    if (ins == 0) b.typing = null
+    if (!nt.contains('\n') || cs.size != nt.length) {
+        b.tfv = nv; b.cs = if (cs.size == nt.length) cs else List(nt.length) { st }; return
+    }
+    // Enter: the text is split into paragraphs
+    val parts = ArrayList<Pair<String, List<CS>>>()
+    var from = 0
+    for (k in 0..nt.length) if (k == nt.length || nt[k] == '\n') { parts.add(nt.substring(from, k) to cs.subList(from, k)); from = k + 1 }
+    b.tfv = TextFieldValue(parts[0].first, TextRange(parts[0].first.length)); b.cs = parts[0].second
+    var at = doc.blocks.indexOf(b) + 1
+    var last: Blk = b
+    for (k in 1 until parts.size) {
+        val nb = Blk("text").apply {
+            align = b.align; list = b.list
+            this.base = parts[k].second.firstOrNull() ?: st
+            tfv = TextFieldValue(parts[k].first, TextRange(0)); this.cs = parts[k].second
+        }
+        doc.blocks.add(at++, nb); last = nb
+    }
+    Pd.focus = last; Pd.focusKey = last.key
+}
+
+/** Backspace at the start of a paragraph: remove the list marker, or join it with the paragraph before. */
+private fun backAtStart(doc: Doc, b: Blk): Boolean {
+    val s = b.tfv.selection
+    if (!s.collapsed || s.start != 0) return false
+    if (b.list != 0) { b.list = 0; return true }
+    val i = doc.blocks.indexOf(b)
+    if (i <= 0) return false
+    val prev = doc.blocks[i - 1]
+    if (prev.kind != "text") { if (b.text.isEmpty()) { doc.blocks.removeAt(i); Pd.focus = prev }; return true }
+    val pos = prev.text.length
+    prev.cs = prev.cs + b.cs
+    prev.tfv = TextFieldValue(prev.text + b.text, TextRange(pos))
+    doc.blocks.removeAt(i)
+    Pd.focus = prev; Pd.focusKey = prev.key
+    return true
+}
+
+private fun insertBlocks(doc: Doc, vararg nb: Blk) {
+    val f = Pd.focus
+    var at = (if (f != null) doc.blocks.indexOf(f) else -1).let { if (it < 0) doc.blocks.size else it + 1 }
+    nb.forEach { doc.blocks.add(at++, it) }
+    if (at >= doc.blocks.size) doc.blocks.add(Blk("text"))
+    Pd.focus = nb.last()
+}
+
+// ---- screen ----
+
 @Composable
 private fun Editor(doc: Doc) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var pickImages by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(false) }
     KitBackHandler { close(doc) }
     LaunchedEffect(doc) { while (true) { delay(3000); Store.save(doc) } }
     DisposableEffect(doc) { onDispose { Store.save(doc) } }
@@ -127,123 +243,246 @@ private fun Editor(doc: Doc) {
     }
 
     KitScreen(doc.title.ifBlank { "Dokument" }, onBack = { close(doc) }, actions = {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), strokeWidth = 2.dp)
+        IconButton({ rename = true }) { Icon(Icons.Filled.Edit, "Dateiname") }
+        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp, start = 8.dp).size(22.dp), strokeWidth = 2.dp)
         else FilledTonalButton({ export() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
             Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("PDF")
         }
         Spacer(Modifier.width(8.dp))
     }) {
         Column(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    OutlinedTextField(doc.title, { doc.title = it }, Modifier.fillMaxWidth(), label = { Text("Dateiname") }, singleLine = true)
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Switch(doc.pageNumbers, { doc.pageNumbers = it }); Spacer(Modifier.width(10.dp)); Text("Seitenzahlen")
+            Toolbar(doc, onImages = { pickImages = true })
+            val d = LocalDensity.current
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF8A8E99))) {
+                val paper = constraints.maxWidth - with(d) { 16.dp.toPx() }
+                val sc = paper / 595f                     // pixels per pt: the page on screen is as wide as the PDF page
+                val m = with(d) { (50 * sc).toDp() }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                    item(key = "top") { Spacer(Modifier.fillMaxWidth().height(m).background(Color.White)) }
+                    items(doc.blocks, key = { it.key }) { b ->
+                        val idx = doc.blocks.indexOf(b)
+                        var num = 0
+                        if (b.kind == "text" && b.list == 2) { var k = idx; while (k >= 0 && doc.blocks[k].kind == "text" && doc.blocks[k].list == 2) { num++; k-- } }
+                        PaperBlock(doc, b, num, sc, d, Modifier.fillMaxWidth().background(Color.White).padding(horizontal = m))
                     }
-                }
-                items(doc.blocks, key = { it.key }) { b ->
-                    val i = doc.blocks.indexOf(b)
-                    BlockCard(b, i == 0, i == doc.blocks.lastIndex,
-                        up = { if (i > 0) { doc.blocks.removeAt(i); doc.blocks.add(i - 1, b) } },
-                        down = { if (i < doc.blocks.lastIndex) { doc.blocks.removeAt(i); doc.blocks.add(i + 1, b) } },
-                        remove = { doc.blocks.remove(b) })
-                }
-                item { Spacer(Modifier.height(8.dp)) }
-            }
-            Surface(tonalElevation = 3.dp) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip({ doc.blocks.add(Blk("text").apply { style = 1 }) }, { Text("Überschrift") }, leadingIcon = { Icon(Icons.Filled.Title, null, Modifier.size(18.dp)) })
-                    AssistChip({ doc.blocks.add(Blk("text")) }, { Text("Text") }, leadingIcon = { Icon(Icons.Filled.TextFields, null, Modifier.size(18.dp)) })
-                    AssistChip({ doc.blocks.add(Blk("table")) }, { Text("Tabelle") }, leadingIcon = { Icon(Icons.Filled.TableChart, null, Modifier.size(18.dp)) })
-                    AssistChip({ pickImages = true }, { Text("Bilder") }, leadingIcon = { Icon(Icons.Filled.Image, null, Modifier.size(18.dp)) })
-                    AssistChip({ doc.blocks.add(Blk("line")) }, { Text("Linie") }, leadingIcon = { Icon(Icons.Filled.HorizontalRule, null, Modifier.size(18.dp)) })
-                    AssistChip({ doc.blocks.add(Blk("break")) }, { Text("Seitenumbruch") }, leadingIcon = { Icon(Icons.Filled.InsertPageBreak, null, Modifier.size(18.dp)) })
+                    item(key = "bottom") { Spacer(Modifier.fillMaxWidth().height(m).background(Color.White).clickable {
+                        val last = doc.blocks.lastOrNull()
+                        if (last == null || last.kind != "text" || last.text.isNotEmpty()) doc.blocks.add(Blk("text"))
+                        Pd.focus = doc.blocks.last(); Pd.focusKey = doc.blocks.last().key
+                    }) }
+                    item(key = "gap") { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
+    }
+    if (rename) {
+        var t by remember { mutableStateOf(doc.title) }
+        AlertDialog(
+            onDismissRequest = { rename = false }, title = { Text("Dateiname") },
+            text = { OutlinedTextField(t, { t = it }, singleLine = true, suffix = { Text(".pdf") }) },
+            confirmButton = { TextButton({ doc.title = t; rename = false }) { Text("OK") } },
+            dismissButton = { TextButton({ rename = false }) { Text("Abbrechen") } },
+        )
     }
     if (pickImages) ImagePicker({ pickImages = false }) { files ->
         pickImages = false
-        files.forEach { f -> doc.blocks.add(Blk("image").apply { path = f.path }) }
+        insertBlocks(doc, *files.map { f -> Blk("image").apply { path = f.path } }.toTypedArray())
+    }
+}
+
+// ---- toolbar ----
+
+@Composable
+private fun TBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(40.dp), enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
+        containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)) {
+        Icon(icon, desc, Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun AlignButtons(b: Blk) {
-    Row {
-        listOf(Icons.Filled.FormatAlignLeft, Icons.Filled.FormatAlignCenter, Icons.Filled.FormatAlignRight).forEachIndexed { i, ic ->
-            IconButton({ b.align = i }, Modifier.size(40.dp)) {
-                Icon(ic, null, tint = if (b.align == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlockCard(b: Blk, first: Boolean, last: Boolean, up: () -> Unit, down: () -> Unit, remove: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when (b.kind) { "text" -> when (b.style) { 0 -> "Titel"; 1 -> "Überschrift"; else -> "Text" }; "table" -> "Tabelle"; "image" -> "Bild"; "line" -> "Trennlinie"; else -> "Seitenumbruch" },
-                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                )
-                IconButton(up, Modifier.size(40.dp), enabled = !first) { Icon(Icons.Filled.ArrowUpward, "Nach oben") }
-                IconButton(down, Modifier.size(40.dp), enabled = !last) { Icon(Icons.Filled.ArrowDownward, "Nach unten") }
-                IconButton(remove, Modifier.size(40.dp)) { Icon(Icons.Filled.Delete, "Entfernen") }
-            }
-            Column(Modifier.padding(end = 8.dp)) {
-                when (b.kind) {
-                    "text" -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(b.style == 0, { b.style = 0 }, { Text("Titel") })
-                                FilterChip(b.style == 1, { b.style = 1 }, { Text("Überschrift") })
-                                FilterChip(b.style == 2, { b.style = 2 }, { Text("Text") })
-                                FilterChip(b.bold, { b.bold = !b.bold }, { Icon(Icons.Filled.FormatBold, "Fett", Modifier.size(18.dp)) })
-                                FilterChip(b.italic, { b.italic = !b.italic }, { Icon(Icons.Filled.FormatItalic, "Kursiv", Modifier.size(18.dp)) })
-                            }
-                        }
-                        AlignButtons(b)
-                        OutlinedTextField(b.text, { b.text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text eingeben …") })
-                    }
-                    "table" -> TableEditor(b)
-                    "image" -> {
-                        AsyncImage(File(b.path), null, Kit.imageLoader, Modifier.fillMaxWidth().height(150.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Fit)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Breite ${(b.pct * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
-                            Slider(b.pct, { b.pct = it }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.2f..1f)
-                            AlignButtons(b)
-                        }
-                    }
-                    else -> {}
+private fun Toolbar(doc: Doc, onImages: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    var fontMenu by remember { mutableStateOf(false) }
+    var styleMenu by remember { mutableStateOf(false) }
+    var colorDlg by remember { mutableStateOf(false) }
+    val f = Pd.focus?.takeIf { it in doc.blocks }
+    val isText = f != null && f.kind == "text"
+    val cur = if (isText) curStyle(f!!) else CS()
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(tab == 0, { tab = 0 }, { Text("Start") })
+                FilterChip(tab == 1, { tab = 1 }, { Text("Einfügen") })
+                Spacer(Modifier.weight(1f))
+                val i = if (f != null) doc.blocks.indexOf(f) else -1
+                TBtn(Icons.Filled.ArrowUpward, "Nach oben", enabled = f != null && i > 0) { doc.blocks.removeAt(i); doc.blocks.add(i - 1, f!!) }
+                TBtn(Icons.Filled.ArrowDownward, "Nach unten", enabled = f != null && i < doc.blocks.lastIndex) { doc.blocks.removeAt(i); doc.blocks.add(i + 1, f!!) }
+                TBtn(Icons.Filled.Delete, "Block löschen", enabled = f != null) {
+                    doc.blocks.removeAt(i); if (doc.blocks.isEmpty()) doc.blocks.add(Blk("text")); Pd.focus = null
                 }
             }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (tab == 0) {
+                    Box {
+                        TextButton({ styleMenu = true }, enabled = isText) { Text("Format"); Icon(Icons.Filled.ArrowDropDown, null) }
+                        DropdownMenu(styleMenu, { styleMenu = false }) {
+                            listOf("Normal" to Triple(12, false, 0), "Titel" to Triple(26, true, 1), "Überschrift 1" to Triple(18, true, 0), "Überschrift 2" to Triple(14, true, 0)).forEach { (n, v) ->
+                                DropdownMenuItem({ Text(n) }, { styleMenu = false; f?.let { b -> applyAll(b) { c -> c.copy(size = v.first, bold = v.second) }; if (v.third == 1) b.align = 1 } })
+                            }
+                        }
+                    }
+                    Box {
+                        TextButton({ fontMenu = true }, enabled = isText) { Text(listOf("Sans", "Serif", "Mono")[cur.font]); Icon(Icons.Filled.ArrowDropDown, null) }
+                        DropdownMenu(fontMenu, { fontMenu = false }) {
+                            listOf("Sans", "Serif", "Mono").forEachIndexed { k, n -> DropdownMenuItem({ Text(n) }, { fontMenu = false; f?.let { b -> applyStyle(b) { c -> c.copy(font = k) } } }) }
+                        }
+                    }
+                    TBtn(Icons.Filled.Remove, "Kleiner", enabled = isText) { f?.let { b -> applyStyle(b) { c -> c.copy(size = (c.size - 1).coerceAtLeast(6)) } } }
+                    Text("${cur.size}", Modifier.widthIn(min = 24.dp), textAlign = TextAlign.Center)
+                    TBtn(Icons.Filled.Add, "Größer", enabled = isText) { f?.let { b -> applyStyle(b) { c -> c.copy(size = (c.size + 1).coerceAtMost(96)) } } }
+                    TBtn(Icons.Filled.FormatBold, "Fett", cur.bold, isText) { f?.let { b -> applyStyle(b) { c -> c.copy(bold = !cur.bold) } } }
+                    TBtn(Icons.Filled.FormatItalic, "Kursiv", cur.italic, isText) { f?.let { b -> applyStyle(b) { c -> c.copy(italic = !cur.italic) } } }
+                    TBtn(Icons.Filled.FormatUnderlined, "Unterstrichen", cur.underline, isText) { f?.let { b -> applyStyle(b) { c -> c.copy(underline = !cur.underline) } } }
+                    TBtn(Icons.Filled.StrikethroughS, "Durchgestrichen", cur.strike, isText) { f?.let { b -> applyStyle(b) { c -> c.copy(strike = !cur.strike) } } }
+                    IconButton({ colorDlg = true }, Modifier.size(40.dp), enabled = isText) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(cur.color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                    }
+                    val al = f?.align ?: 0
+                    val canBlock = f != null && f.kind != "break" && f.kind != "table" && f.kind != "line"
+                    TBtn(Icons.Filled.FormatAlignLeft, "Links", canBlock && al == 0, canBlock) { f?.align = 0 }
+                    TBtn(Icons.Filled.FormatAlignCenter, "Zentriert", canBlock && al == 1, canBlock) { f?.align = 1 }
+                    TBtn(Icons.Filled.FormatAlignRight, "Rechts", canBlock && al == 2, canBlock) { f?.align = 2 }
+                    TBtn(Icons.Filled.FormatListBulleted, "Aufzählung", isText && f!!.list == 1, isText) { f?.let { it.list = if (it.list == 1) 0 else 1 } }
+                    TBtn(Icons.Filled.FormatListNumbered, "Nummerierung", isText && f!!.list == 2, isText) { f?.let { it.list = if (it.list == 2) 0 else 2 } }
+                } else {
+                    AssistChip({ insertBlocks(doc, Blk("table")) }, { Text("Tabelle") }, leadingIcon = { Icon(Icons.Filled.TableChart, null, Modifier.size(18.dp)) })
+                    AssistChip(onImages, { Text("Bilder") }, leadingIcon = { Icon(Icons.Filled.Image, null, Modifier.size(18.dp)) })
+                    AssistChip({ insertBlocks(doc, Blk("line")) }, { Text("Linie") }, leadingIcon = { Icon(Icons.Filled.HorizontalRule, null, Modifier.size(18.dp)) })
+                    AssistChip({ insertBlocks(doc, Blk("break")) }, { Text("Seitenumbruch") }, leadingIcon = { Icon(Icons.Filled.InsertPageBreak, null, Modifier.size(18.dp)) })
+                    FilterChip(doc.pageNumbers, { doc.pageNumbers = !doc.pageNumbers }, { Text("Seitenzahlen") })
+                }
+            }
+            if (f != null && f.kind == "table") TableTools(f)
+            if (f != null && f.kind == "image") Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Breite ${(f.pct * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                Slider(f.pct, { f.pct = it }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.2f..1f)
+            }
         }
     }
+    if (colorDlg && f != null) AlertDialog(
+        onDismissRequest = { colorDlg = false }, title = { Text("Textfarbe") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                COLORS.chunked(6).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { c ->
+                            Box(Modifier.size(38.dp).clip(CircleShape).background(Color(c)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                .clickable { applyStyle(f) { s -> s.copy(color = c) }; colorDlg = false })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ colorDlg = false }) { Text("Schließen") } },
+    )
 }
 
 @Composable
-private fun TableEditor(b: Blk) {
+private fun TableTools(b: Blk) {
     val rows = b.rows
     val cols = rows.maxOfOrNull { it.size } ?: 1
-    fun set(r: Int, c: Int, v: String) {
-        b.rows = rows.mapIndexed { ri, row -> if (ri != r) row else row.mapIndexed { ci, x -> if (ci == c) v else x } }
-    }
-    rows.forEachIndexed { r, row ->
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (c in 0 until cols) OutlinedTextField(
-                row.getOrElse(c) { "" }, { set(r, c, it) }, Modifier.weight(1f),
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = if (b.header && r == 0) androidx.compose.ui.text.font.FontWeight.Bold else null),
-            )
-        }
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AssistChip({ b.rows = rows + listOf(List(cols) { "" }) }, { Text("+ Zeile") })
         AssistChip({ if (rows.size > 1) b.rows = rows.dropLast(1) }, { Text("− Zeile") })
         AssistChip({ b.rows = rows.map { it + "" } }, { Text("+ Spalte") })
         AssistChip({ if (cols > 1) b.rows = rows.map { it.take(cols - 1) } }, { Text("− Spalte") })
         FilterChip(b.header, { b.header = !b.header }, { Text("Kopfzeile") })
+    }
+}
+
+// ---- the page ----
+
+private fun rich(text: String, cs: List<CS>, sc: Float, d: Density): AnnotatedString {
+    if (cs.size != text.length) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        var i = 0
+        while (i < cs.size) {
+            var j = i; while (j < cs.size && cs[j] == cs[i]) j++
+            val c = cs[i]
+            addStyle(SpanStyle(
+                fontSize = with(d) { (c.size * sc).toSp() },
+                fontWeight = if (c.bold) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (c.italic) FontStyle.Italic else FontStyle.Normal,
+                fontFamily = when (c.font) { 1 -> FontFamily.Serif; 2 -> FontFamily.Monospace; else -> FontFamily.SansSerif },
+                color = Color(c.color),
+                textDecoration = TextDecoration.combine(listOfNotNull(
+                    if (c.underline) TextDecoration.Underline else null, if (c.strike) TextDecoration.LineThrough else null)),
+            ), i, j)
+            i = j
+        }
+    }
+}
+
+@Composable
+private fun PaperBlock(doc: Doc, b: Blk, num: Int, sc: Float, d: Density, modifier: Modifier) {
+    val selected = Pd.focus === b
+    val frame = if (selected && b.kind != "text") Modifier.border(BorderStroke(1.5.dp, PAPER_BLUE)) else Modifier
+    CompositionLocalProvider(LocalContentColor provides Color.Black) {
+        Box(modifier) {
+            when (b.kind) {
+                "text" -> ParagraphField(doc, b, num, sc, d)
+                "line" -> Box(Modifier.fillMaxWidth().then(frame).clickable { Pd.focus = b }.padding(vertical = 8.dp)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.LightGray))
+                }
+                "break" -> Box(Modifier.fillMaxWidth().then(frame).clickable { Pd.focus = b }.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Text("— Seitenumbruch —", color = Color.Gray, fontSize = with(d) { (10 * sc).toSp() })
+                }
+                "image" -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = when (b.align) { 1 -> Alignment.Center; 2 -> Alignment.CenterEnd; else -> Alignment.CenterStart }) {
+                    AsyncImage(File(b.path), null, Kit.imageLoader, Modifier.fillMaxWidth(b.pct).then(frame).clickable { Pd.focus = b }, contentScale = ContentScale.FillWidth)
+                }
+                "table" -> Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).then(frame)) {
+                    val cols = b.rows.maxOfOrNull { it.size } ?: 1
+                    b.rows.forEachIndexed { r, row ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                            for (c in 0 until cols) {
+                                val head = b.header && r == 0
+                                BasicTextField(
+                                    row.getOrElse(c) { "" },
+                                    { v -> b.rows = b.rows.mapIndexed { ri, rw -> if (ri != r) rw else rw.mapIndexed { ci, x -> if (ci == c) v else x } } },
+                                    Modifier.weight(1f).fillMaxHeight().background(if (head) Color(0xFFE6E8EE) else Color.White)
+                                        .border(0.7.dp, Color.Gray).padding(with(d) { (5 * sc).toDp() })
+                                        .onFocusChanged { if (it.isFocused) Pd.focus = b },
+                                    textStyle = TextStyle(fontSize = with(d) { (11 * sc).toSp() }, fontWeight = if (head) FontWeight.Bold else FontWeight.Normal, color = Color.Black),
+                                    cursorBrush = SolidColor(PAPER_BLUE),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParagraphField(doc: Doc, b: Blk, num: Int, sc: Float, d: Density) {
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Pd.focusKey) {
+        if (Pd.focusKey == b.key) { runCatching { fr.requestFocus() }; Pd.focusKey = null }
+    }
+    val vt = remember(b.cs, sc) { VisualTransformation { t -> TransformedText(rich(t.text, b.cs, sc, d), OffsetMapping.Identity) } }
+    val size = with(d) { (b.base.size * sc).toSp() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        if (b.list != 0) Text(if (b.list == 1) "•" else "$num.", Modifier.width(with(d) { (22 * sc).toDp() }), fontSize = size, color = Color.Black)
+        BasicTextField(
+            b.tfv, { onEdit(doc, b, it) },
+            Modifier.weight(1f).focusRequester(fr).onFocusChanged { if (it.isFocused) Pd.focus = b }
+                .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.Backspace && backAtStart(doc, b) },
+            textStyle = TextStyle(fontSize = size, color = Color.Black, textAlign = when (b.align) { 1 -> TextAlign.Center; 2 -> TextAlign.End; else -> TextAlign.Start }),
+            cursorBrush = SolidColor(PAPER_BLUE), visualTransformation = vt,
+        )
     }
 }
 
