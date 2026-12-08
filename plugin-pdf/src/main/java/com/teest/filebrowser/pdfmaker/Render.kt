@@ -23,7 +23,6 @@ import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
 import java.io.File
 import kotlin.math.max
-import kotlin.math.min
 
 private const val PW = 595
 private const val PH = 842

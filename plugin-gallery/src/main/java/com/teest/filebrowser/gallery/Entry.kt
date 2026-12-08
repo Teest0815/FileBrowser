@@ -44,7 +44,6 @@ import com.teest.filebrowser.pluginapi.HostApi
 import com.teest.filebrowser.pluginapi.PluginEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 

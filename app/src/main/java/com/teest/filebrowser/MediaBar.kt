@@ -1,15 +1,6 @@
 package com.teest.filebrowser
 
-import android.content.ComponentName
-import android.content.Context
 import android.graphics.Bitmap
-import android.media.MediaMetadata
-import android.media.session.MediaController
-import android.media.session.MediaSessionManager
-import android.media.session.PlaybackState
-import android.os.Handler
-import android.os.Looper
-import android.service.notification.NotificationListenerService
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,7 +30,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 
 /** Floating bar for what a plugin plays (the music plugin). */
 @Composable

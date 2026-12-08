@@ -5,23 +5,20 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.TextPaint
 import java.io.File
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 enum class ConvertTool(val title: String, val subtitle: String, val exts: Set<String>?, val formats: List<String>? = null) {
     ImageFormat("Bildformat ändern", "JPG, PNG, WEBP, BMP, ICO, TGA, PPM oder TIFF", IMAGE_EXT,
         listOf("PNG", "JPG", "WEBP", "BMP", "ICO", "TGA", "PPM", "TIFF")),
     ImageResize("Bildgröße ändern", "Bilder verkleinern", IMAGE_EXT, listOf("75 %", "50 %", "25 %")),
     ImagesToPdf("Bilder → PDF", "Mehrere Bilder zu einer PDF", IMAGE_EXT),
+    PdfMerge("PDFs zusammenfügen", "Mehrere PDF-Dateien zu einer PDF, in der Reihenfolge der Auswahl", setOf("pdf")),
     PdfToImages("PDF → Bilder", "Jede Seite als PNG", setOf("pdf")),
     TextToPdf("Text → PDF", "Textdateien als PDF", TEXT_EXT),
     DocToPdf("Dokument → PDF", "Word, Excel, PowerPoint, RTF, CSV, E-Books, HTML (vereinfachtes Layout)", DOC_CONV_EXT),
@@ -126,6 +123,21 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
         ConvertTool.ArchiveToZip -> for (u in uris) results += archiveToZip(ctx, uriToFile(ctx, u), out)
         ConvertTool.ToMp3 -> for (u in uris) results += audioToMp3(ctx, uriToFile(ctx, u), out, format.substringBefore(' ').toIntOrNull() ?: 192)
 
+        ConvertTool.PdfMerge -> {
+            com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+            val merger = com.tom_roush.pdfbox.multipdf.PDFMergerUtility()
+            val tmp = uniqueFile(out, "Zusammengefügt.pdf")
+            val docs = ArrayList<com.tom_roush.pdfbox.pdmodel.PDDocument>()
+            try {
+                val target = com.tom_roush.pdfbox.pdmodel.PDDocument()
+                for (u in uris) {
+                    val d = com.tom_roush.pdfbox.pdmodel.PDDocument.load(uriToFile(ctx, u)); docs.add(d)
+                    merger.appendDocument(target, d)
+                }
+                target.save(tmp); target.close()
+            } finally { docs.forEach { runCatching { it.close() } } }
+            results += tmp
+        }
         ConvertTool.ImagesToPdf -> {
             val pdf = PdfDocument()
             uris.forEachIndexed { i, u ->

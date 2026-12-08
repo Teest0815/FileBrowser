@@ -186,11 +186,29 @@ fun scanCategory(cat: Category, roots: List<File>, limit: Int = 4000): List<File
     return out.sortedByDescending { it.lastModified() }
 }
 
-fun searchFiles(root: File, roots: List<File>, query: String, limit: Int = 500): List<File> {
-    val q = query.lowercase()
+class SearchOpts(val query: String, val type: FileFilter, val minSize: Long, val maxAgeDays: Int, val content: Boolean) {
+    /** Without a query at least one filter must be set, otherwise "search" would list the whole storage. */
+    val active get() = query.isNotBlank() || type != FileFilter.All || minSize > 0 || maxAgeDays > 0
+}
+
+/** All words must be found (in any order); "*" and "?" work as wildcards; optionally inside small text files. */
+fun searchFiles(root: File, roots: List<File>, o: SearchOpts, cancelled: () -> Boolean, limit: Int = 1000): List<File> {
+    val words = o.query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val matchers = words.mapNotNull { nameMatcher(it) }
+    val minTime = if (o.maxAgeDays > 0) System.currentTimeMillis() - o.maxAgeDays * 86_400_000L else 0L
     val out = ArrayList<File>()
-    root.walkTopDown().onEnter { d -> !skipDir(d, roots) }
-        .forEach { f -> if (out.size < limit && f.name.lowercase().contains(q)) out.add(f) }
+    for (f in root.walkTopDown().onEnter { d -> !skipDir(d, roots) }) {
+        if (out.size >= limit || cancelled()) break
+        if (f == root) continue
+        if (!o.type.matches(f)) continue
+        if (o.minSize > 0 && (f.isDirectory || f.length() < o.minSize)) continue
+        if (minTime > 0 && f.lastModified() < minTime) continue
+        var ok = matchers.all { it(f.name) }
+        if (!ok && o.content && f.isFile && f.ext in TEXT_EXT && f.length() < 2_000_000L) {
+            ok = runCatching { val t = f.readText(); words.all { t.contains(it, ignoreCase = true) } }.getOrDefault(false)
+        }
+        if (ok) out.add(f)
+    }
     return out
 }
 

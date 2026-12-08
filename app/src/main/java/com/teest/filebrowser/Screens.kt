@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,32 +22,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -67,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -294,14 +284,40 @@ fun CategoryScreen(state: AppState, recents: RecentStore, cat: Category) {
     }
 }
 
+private enum class SearchSort(val label: String) { Relevance("Beste Treffer"), Name("Name"), Newest("Neueste"), Biggest("Größte") }
+
 @Composable
 fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
-    val results by produceState<List<File>>(emptyList(), query, state.version) {
-        if (query.length < 2) { value = emptyList(); return@produceState }
+    var type by remember { mutableStateOf(FileFilter.All) }
+    var minSize by remember { mutableStateOf(0L) }
+    var age by remember { mutableStateOf(0) }
+    var content by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(SearchSort.Relevance) }
+    var sizeMenu by remember { mutableStateOf(false) }
+    var ageMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val opts = SearchOpts(query, type, minSize, age, content)
+    var busy by remember { mutableStateOf(false) }
+    val found by produceState<List<File>>(emptyList(), query, type, minSize, age, content, state.version) {
+        if (!opts.active) { value = emptyList(); busy = false; return@produceState }
+        busy = true
         delay(300)
-        value = withContext(Dispatchers.IO) { searchFiles(root, state.volumes.map { it.root }, query) }
+        value = withContext(Dispatchers.IO) {
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            searchFiles(root, state.volumes.map { it.root }, opts, { job?.isActive == false })
+        }
+        busy = false
+    }
+    val first = query.trim().split(' ').firstOrNull().orEmpty().replace("*", "").replace("?", "").lowercase()
+    val results = remember(found, sort, first) {
+        when (sort) {
+            SearchSort.Relevance -> found.sortedWith(compareBy({ f -> f.name.lowercase().indexOf(first).let { if (first.isEmpty() || it < 0) 999 else it } }, { it.name.length }))
+            SearchSort.Name -> found.sortedBy { it.name.lowercase() }
+            SearchSort.Newest -> found.sortedByDescending { it.lastModified() }
+            SearchSort.Biggest -> found.sortedByDescending { if (it.isFile) it.length() else -1L }
+        }
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -309,22 +325,64 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
             AnimatedContent(state.selected.isNotEmpty(), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                 label = "searchBar") { selecting ->
                 if (selecting) SelectionTopBar(state, results)
-                else Row(Modifier.padding(top = 36.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ state.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
-                    OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
-                        placeholder = { Text("In ${state.volumeOf(root).let { if (it.root.path == root.path) it.name else root.name }} suchen") })
+                else Column(Modifier.padding(top = 36.dp)) {
+                    Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ state.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                        OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
+                            placeholder = { Text("In ${state.volumeOf(root).let { if (it.root.path == root.path) it.name else root.name }} suchen") },
+                            trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Leeren") } })
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FileFilter.entries.forEach { t ->
+                            FilterChip(type == t, { type = t }, { Text(t.label) }, shape = androidx.compose.foundation.shape.CircleShape)
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box {
+                            FilterChip(minSize > 0, { sizeMenu = true }, { Text(if (minSize == 0L) "Größe" else "ab " + formatSize(minSize)) }, shape = androidx.compose.foundation.shape.CircleShape)
+                            DropdownMenu(sizeMenu, { sizeMenu = false }) {
+                                listOf(0L to "Beliebig", 1_000_000L to "ab 1 MB", 10_000_000L to "ab 10 MB", 100_000_000L to "ab 100 MB", 1_000_000_000L to "ab 1 GB").forEach { (v, n) ->
+                                    DropdownMenuItem({ Text(n) }, { minSize = v; sizeMenu = false })
+                                }
+                            }
+                        }
+                        Box {
+                            FilterChip(age > 0, { ageMenu = true }, { Text(when (age) { 0 -> "Datum"; 1 -> "Heute"; 7 -> "7 Tage"; 30 -> "30 Tage"; else -> "1 Jahr" }) }, shape = androidx.compose.foundation.shape.CircleShape)
+                            DropdownMenu(ageMenu, { ageMenu = false }) {
+                                listOf(0 to "Beliebig", 1 to "Heute", 7 to "Letzte 7 Tage", 30 to "Letzte 30 Tage", 365 to "Letztes Jahr").forEach { (v, n) ->
+                                    DropdownMenuItem({ Text(n) }, { age = v; ageMenu = false })
+                                }
+                            }
+                        }
+                        FilterChip(content, { content = !content }, { Text("Auch im Text") }, shape = androidx.compose.foundation.shape.CircleShape)
+                        Box {
+                            FilterChip(false, { sortMenu = true }, { Text("Sortiert: " + sort.label) }, shape = androidx.compose.foundation.shape.CircleShape)
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                SearchSort.entries.forEach { m -> DropdownMenuItem({ Text(m.label) }, { sort = m; sortMenu = false }) }
+                            }
+                        }
+                    }
                 }
             }
         },
     ) { pad ->
-        ThumbLazyColumn(Modifier.padding(pad).fillMaxSize(), state = state.listState("search:" + root.path)) {
-            items(results, key = { it.path }) { f ->
-                FileRow(f, state, modifier = Modifier, onClick = {
-                    if (f.isDirectory) {
-                        state.dir = f; state.tab = 1; state.stack.clear()
-                    } else openFile(ctx, state, recents, f, listOf(f))
-                }, subtitleOverride = f.parent ?: "")
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            ThumbLazyColumn(Modifier.fillMaxSize(), state = state.listState("search:" + root.path)) {
+                if (opts.active && !busy) item(key = "count") {
+                    Text(if (results.isEmpty()) "Keine Treffer" else "${results.size} Treffer" + if (results.size >= 1000) " (Anzeige begrenzt)" else "",
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(results, key = { it.path }) { f ->
+                    FileRow(f, state, modifier = Modifier, onClick = {
+                        if (f.isDirectory) {
+                            state.dir = f; state.tab = 1; state.stack.clear()
+                        } else openFile(ctx, state, recents, f, listOf(f))
+                    }, subtitleOverride = (if (f.isFile) formatSize(f.length()) + " · " else "") + (f.parent ?: ""))
+                }
             }
+            if (busy) AppCircularProgress(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+            if (!opts.active) Text("Tippe einen Namen ein oder wähle einen Filter.\nMehrere Wörter, * und ? werden verstanden.",
+                Modifier.align(Alignment.Center).padding(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

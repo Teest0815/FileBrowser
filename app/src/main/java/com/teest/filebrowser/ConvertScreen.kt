@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @Composable
 fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
@@ -225,7 +223,7 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
 
 private val GROUPS: List<Pair<String, List<ConvertTool>>> = listOf(
     "Bilder" to listOf(ConvertTool.ImageFormat, ConvertTool.ImageResize, ConvertTool.ImagesToPdf),
-    "Dokumente & PDF" to listOf(ConvertTool.DocToPdf, ConvertTool.TextToPdf, ConvertTool.PdfToImages, ConvertTool.DocToText, ConvertTool.DocToHtml, ConvertTool.TableToCsv),
+    "Dokumente & PDF" to listOf(ConvertTool.DocToPdf, ConvertTool.PdfMerge, ConvertTool.TextToPdf, ConvertTool.PdfToImages, ConvertTool.DocToText, ConvertTool.DocToHtml, ConvertTool.TableToCsv),
     "Archive" to listOf(ConvertTool.ZipCreate, ConvertTool.ZipExtract, ConvertTool.ArchiveToZip),
     "Audio & Video" to listOf(ConvertTool.ToMp3),
 )
@@ -234,6 +232,7 @@ private fun toolIcon(t: ConvertTool) = when (t) {
     ConvertTool.ImageFormat -> Icons.Filled.Image
     ConvertTool.ImageResize -> Icons.Filled.PhotoSizeSelectLarge
     ConvertTool.ImagesToPdf -> Icons.Filled.Collections
+    ConvertTool.PdfMerge -> Icons.Filled.MergeType
     ConvertTool.PdfToImages -> Icons.Filled.PictureAsPdf
     ConvertTool.TextToPdf -> Icons.AutoMirrored.Filled.TextSnippet
     ConvertTool.DocToPdf -> Icons.Filled.Description
