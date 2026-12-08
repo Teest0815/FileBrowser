@@ -54,6 +54,19 @@ private object Cl {
         }
         folder = path; files = l; index = 0; marked.clear(); loading = false
     }
+
+    /** Every photo on the device (not in app folders or hidden folders). */
+    suspend fun loadAll() {
+        loading = true
+        val root = android.os.Environment.getExternalStorageDirectory()
+        val l = withContext(Dispatchers.IO) {
+            root.walkTopDown()
+                .onEnter { !(it.name.startsWith(".") || (it.parentFile == root && it.name == "Android")) }
+                .filter { it.isFile && it.extension.lowercase() in EXT }
+                .sortedByDescending { it.lastModified() }.toList()
+        }
+        folder = "Alle Fotos"; files = l; index = 0; marked.clear(); loading = false
+    }
 }
 
 private fun fmt(b: Long): String = if (b < 1048576L) "%.0f KB".format(b / 1024f) else "%.1f MB".format(b / 1048576f)
@@ -87,11 +100,6 @@ fun CleanerApp() {
 @Composable
 private fun StartScreen() {
     val scope = rememberCoroutineScope()
-    val root = android.os.Environment.getExternalStorageDirectory()
-    val quick = remember {
-        listOf("DCIM/Camera", "DCIM", "Pictures", "Pictures/Screenshots", "DCIM/Screenshots", "Download", "WhatsApp/Media/WhatsApp Images")
-            .map { File(root, it) }.filter { it.isDirectory }
-    }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(32.dp))
         Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(96.dp)) {
@@ -103,11 +111,8 @@ private fun StartScreen() {
         Text("Wische durch deine Fotos: nach links zum Löschen, nach rechts zum Behalten. Gelöscht wird erst am Ende, nach deiner Bestätigung.",
             Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        quick.forEach { f ->
-            FilledTonalButton({ scope.launch { Cl.load(f.path) } }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Icon(Icons.Filled.Folder, null); Spacer(Modifier.width(10.dp))
-                Text(f.path.removePrefix(root.path + "/"), Modifier.weight(1f))
-            }
+        FilledTonalButton({ scope.launch { Cl.loadAll() } }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Icon(Icons.Filled.PhotoLibrary, null); Spacer(Modifier.width(10.dp)); Text("Alle Fotos")
         }
         OutlinedButton({ pickFolder() }, Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(10.dp)); Text("Anderen Ordner wählen")
@@ -164,11 +169,12 @@ private fun Swipe() {
                 }
             },
         ) {
-            // the next photo waits behind the current one
-            if (next != null) Card(
-                Modifier.fillMaxSize().padding(vertical = 4.dp).graphicsLayer { val k = 0.94f + 0.06f * a; scaleX = k; scaleY = k; alpha = 0.5f + 0.5f * a },
-                shape = RoundedCornerShape(28.dp),
-            ) { AsyncImage(next, null, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            // the next photo already sits exactly where it will be, so nothing jumps after the swipe
+            if (next != null) Card(Modifier.fillMaxSize().padding(vertical = 4.dp), shape = RoundedCornerShape(28.dp)) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    AsyncImage(next, null, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+            }
             Card(
                 Modifier.fillMaxSize().padding(vertical = 4.dp)
                     .graphicsLayer { translationX = offX.value; rotationZ = offX.value / 70f }

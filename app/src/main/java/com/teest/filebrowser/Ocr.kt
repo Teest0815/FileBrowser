@@ -105,10 +105,12 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
                 val fs = if (ref > 0f) (100f * lw / ref).coerceIn(lh * 0.15f, lh * 3f) else lh * 0.8f
                 Text(
                     ln.text + if (ln.eol) "\n" else " ",
-                    style = TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() }),
+                    style = TextStyle(color = Color.Transparent, fontSize = with(d) { fs.toSp() }, lineHeight = with(d) { lh.toSp() },
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None)),
                     softWrap = false, maxLines = 1,
                     modifier = Modifier
-                        .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx).toInt()) }
+                        .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx - lh * 0.08f).toInt()) }
                         .wrapContentWidth(Alignment.Start, unbounded = true),
                 )
             }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.PieChart
@@ -80,6 +81,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "cleaner", "Foto-Aufräumer",
         "Fotos eines Ordners einzeln durchgehen: nach links wischen zum Löschen, nach rechts zum Behalten. Gelöscht wird erst am Ende nach Bestätigung.",
         "com.teest.filebrowser.cleaner", "Plugin-Aufraeumer.apk", "com.teest.filebrowser.cleaner.Entry", Icons.Filled.CleaningServices, fullscreen = true,
+    ),
+    PluginInfo(
+        "pdfmaker", "PDF-Ersteller",
+        "Aus Fotos eines Ordners ein PDF machen: Bilder in der gewünschten Reihenfolge antippen, Seitengröße wählen (Bildgröße oder A4) und speichern.",
+        "com.teest.filebrowser.pdfmaker", "Plugin-PDF.apk", "com.teest.filebrowser.pdfmaker.Entry", Icons.Filled.PictureAsPdf, fullscreen = true,
     ),
     PluginInfo(
         "network", "Netzwerk-Zugriff",
