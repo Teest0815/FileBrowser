@@ -1,22 +1,18 @@
 package com.teest.filebrowser.pdfmaker
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.pdf.PdfDocument
-import android.media.ExifInterface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,166 +23,263 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.teest.filebrowser.kit.Kit
+import com.teest.filebrowser.kit.KitBackHandler
 import com.teest.filebrowser.kit.KitScreen
 import com.teest.filebrowser.pluginapi.PathCallback
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.max
-import kotlin.math.min
 
 private val EXT = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
 
-/** Survives leaving the screen (e.g. to pick a folder). */
+/** Survives leaving the screen (e.g. while picking a folder). */
 private object Pd {
-    var folder by mutableStateOf<File?>(null)
-    var images by mutableStateOf<List<File>>(emptyList())
-    val picked = mutableStateListOf<File>()   // in the order they were tapped = page order
-    var a4 by mutableStateOf(false)
-    var busy by mutableStateOf(false)
-
-    fun load(path: String) {
-        val f = File(path)
-        folder = f; picked.clear()
-        images = f.listFiles()?.filter { it.isFile && it.extension.lowercase() in EXT }?.sortedBy { it.name.lowercase() }.orEmpty()
-    }
-}
-
-private fun pickFolder() {
-    Kit.host.pickFolder(Pd.folder?.path, object : PathCallback {
-        override fun onPath(path: String) { Pd.load(path) }
-    })
-}
-
-private fun loadBitmap(f: File): Bitmap? {
-    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(f.path, o)
-    if (o.outWidth <= 0) return null
-    var s = 1
-    while (max(o.outWidth, o.outHeight) / s > 2400) s *= 2
-    val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
-    val rot = try {
-        when (ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-    } catch (_: Throwable) { 0f }
-    if (rot == 0f) return bmp
-    return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot) }, true)
-}
-
-/** One image per page. Returns the written file. */
-private fun makePdf(images: List<File>, out: File, a4: Boolean): File {
-    val doc = PdfDocument()
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    try {
-        images.forEachIndexed { i, f ->
-            val bmp = loadBitmap(f) ?: return@forEachIndexed
-            val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
-            val land = bw > bh
-            val pw: Int; val ph: Int
-            if (a4) { pw = if (land) 842 else 595; ph = if (land) 595 else 842 }
-            else { val k = 842f / max(bw, bh); pw = max(1, (bw * k).toInt()); ph = max(1, (bh * k).toInt()) }
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, i + 1).create())
-            val k = min(pw / bw, ph / bh)
-            val w = bw * k; val h = bh * k
-            val l = (pw - w) / 2f; val t = (ph - h) / 2f
-            page.canvas.drawBitmap(bmp, null, RectF(l, t, l + w, t + h), paint)
-            doc.finishPage(page)
-            bmp.recycle()
-        }
-        out.outputStream().use { doc.writeTo(it) }
-    } finally { doc.close() }
-    return out
-}
-
-private fun freeName(dir: File, base: String): File {
-    val b = base.trim().removeSuffix(".pdf").ifBlank { "Fotos" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-    var f = File(dir, "$b.pdf"); var n = 2
-    while (f.exists()) { f = File(dir, "$b ($n).pdf"); n++ }
-    return f
+    var doc by mutableStateOf<Doc?>(null)
+    var imgFolder by mutableStateOf<File?>(null)
+    var rev by mutableIntStateOf(0)
 }
 
 @Composable
 fun PdfApp() {
-    val scope = rememberCoroutineScope()
-    var askName by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
+    val d = Pd.doc
+    if (d == null) Home() else Editor(d)
+}
 
-    KitScreen("PDF-Ersteller", actions = {
-        if (Pd.folder != null) IconButton({ pickFolder() }) { Icon(Icons.Filled.FolderOpen, "Ordner wählen") }
-    }) {
-        val folder = Pd.folder
-        when {
-            folder == null -> Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(96.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+// ───────────────────────── Home ─────────────────────────
+@Composable
+private fun Home() {
+    var rev by remember { mutableIntStateOf(0) }
+    val list = remember(rev, Pd.rev) { Store.list() }
+    var del by remember { mutableStateOf<String?>(null) }
+    KitScreen("PDF-Ersteller") {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Button({ Pd.doc = Store.newDoc() }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Add, null); Spacer(Modifier.width(8.dp)); Text("Neues Dokument")
                 }
-                Text("Bilder zu PDF", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
-                Text("Wähle einen Ordner, tippe die Bilder in der gewünschten Reihenfolge an und erstelle daraus ein PDF. Jedes Bild wird eine Seite.",
-                    Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Button({ pickFolder() }) { Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Ordner wählen") }
+                if (list.isEmpty()) Text(
+                    "Schreibe Texte mit Überschriften, füge Tabellen, Bilder und Trennlinien hinzu und erstelle daraus ein PDF. Dokumente werden gespeichert und lassen sich später weiter bearbeiten.",
+                    Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
             }
-            Pd.images.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("In diesem Ordner sind keine Bilder.") }
-            else -> Column(Modifier.fillMaxSize()) {
-                Text(folder.name, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.weight(1f), contentPadding = PaddingValues(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(Pd.images, key = { it.path }) { f ->
-                        val idx = Pd.picked.indexOf(f)
-                        Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.medium).clickable { if (idx >= 0) Pd.picked.remove(f) else Pd.picked.add(f) }) {
-                            AsyncImage(f, f.name, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            items(list, key = { it.first }) { (id, title, time) ->
+                Card(Modifier.fillMaxWidth().clickable { Pd.doc = Store.load(id) }) {
+                    Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Description, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(title.ifBlank { "Ohne Titel" }, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+                            Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(time)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton({ del = id }) { Icon(Icons.Filled.Delete, "Löschen") }
+                    }
+                }
+            }
+        }
+    }
+    del?.let { id ->
+        AlertDialog(
+            onDismissRequest = { del = null }, title = { Text("Dokument löschen?") },
+            text = { Text("Das gespeicherte Dokument wird entfernt. Bereits erstellte PDFs bleiben erhalten.") },
+            confirmButton = { TextButton({ Store.delete(id); del = null; rev++ }) { Text("Löschen") } },
+            dismissButton = { TextButton({ del = null }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+// ───────────────────────── Editor ─────────────────────────
+private fun close(d: Doc) { Store.save(d); Pd.doc = null; Pd.rev++ }
+
+private fun pickImageFolder() {
+    Kit.host.pickFolder(Pd.imgFolder?.path, object : PathCallback {
+        override fun onPath(path: String) { Pd.imgFolder = File(path) }
+    })
+}
+
+@Composable
+private fun Editor(doc: Doc) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var pickImages by remember { mutableStateOf(false) }
+    KitBackHandler { close(doc) }
+    LaunchedEffect(doc) { while (true) { delay(3000); Store.save(doc) } }
+    DisposableEffect(doc) { onDispose { Store.save(doc) } }
+
+    fun export() {
+        Store.save(doc)
+        busy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).also { it.mkdirs() }
+                    val base = doc.title.trim().ifBlank { "Dokument" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    var f = File(dir, "$base.pdf"); var n = 2
+                    while (f.exists()) { f = File(dir, "$base ($n).pdf"); n++ }
+                    renderPdf(doc, f); f
+                }
+            }
+            busy = false
+            res.onSuccess { Kit.host.toast("Gespeichert in Downloads: ${it.name}"); Kit.host.openFile(it.path) }
+                .onFailure { Kit.host.toast("Fehler: ${it.message}") }
+        }
+    }
+
+    KitScreen(doc.title.ifBlank { "Dokument" }, onBack = { close(doc) }, actions = {
+        if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), strokeWidth = 2.dp)
+        else FilledTonalButton({ export() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+            Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("PDF")
+        }
+        Spacer(Modifier.width(8.dp))
+    }) {
+        Column(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    OutlinedTextField(doc.title, { doc.title = it }, Modifier.fillMaxWidth(), label = { Text("Dateiname") }, singleLine = true)
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Switch(doc.pageNumbers, { doc.pageNumbers = it }); Spacer(Modifier.width(10.dp)); Text("Seitenzahlen")
+                    }
+                }
+                items(doc.blocks, key = { it.key }) { b ->
+                    val i = doc.blocks.indexOf(b)
+                    BlockCard(b, i == 0, i == doc.blocks.lastIndex,
+                        up = { if (i > 0) { doc.blocks.removeAt(i); doc.blocks.add(i - 1, b) } },
+                        down = { if (i < doc.blocks.lastIndex) { doc.blocks.removeAt(i); doc.blocks.add(i + 1, b) } },
+                        remove = { doc.blocks.remove(b) })
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+            Surface(tonalElevation = 3.dp) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip({ doc.blocks.add(Blk("text").apply { style = 1 }) }, { Text("Überschrift") }, leadingIcon = { Icon(Icons.Filled.Title, null, Modifier.size(18.dp)) })
+                    AssistChip({ doc.blocks.add(Blk("text")) }, { Text("Text") }, leadingIcon = { Icon(Icons.Filled.TextFields, null, Modifier.size(18.dp)) })
+                    AssistChip({ doc.blocks.add(Blk("table")) }, { Text("Tabelle") }, leadingIcon = { Icon(Icons.Filled.TableChart, null, Modifier.size(18.dp)) })
+                    AssistChip({ pickImages = true }, { Text("Bilder") }, leadingIcon = { Icon(Icons.Filled.Image, null, Modifier.size(18.dp)) })
+                    AssistChip({ doc.blocks.add(Blk("line")) }, { Text("Linie") }, leadingIcon = { Icon(Icons.Filled.HorizontalRule, null, Modifier.size(18.dp)) })
+                    AssistChip({ doc.blocks.add(Blk("break")) }, { Text("Seitenumbruch") }, leadingIcon = { Icon(Icons.Filled.InsertPageBreak, null, Modifier.size(18.dp)) })
+                }
+            }
+        }
+    }
+    if (pickImages) ImagePicker({ pickImages = false }) { files ->
+        pickImages = false
+        files.forEach { f -> doc.blocks.add(Blk("image").apply { path = f.path }) }
+    }
+}
+
+@Composable
+private fun AlignButtons(b: Blk) {
+    Row {
+        listOf(Icons.Filled.FormatAlignLeft, Icons.Filled.FormatAlignCenter, Icons.Filled.FormatAlignRight).forEachIndexed { i, ic ->
+            IconButton({ b.align = i }, Modifier.size(40.dp)) {
+                Icon(ic, null, tint = if (b.align == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockCard(b: Blk, first: Boolean, last: Boolean, up: () -> Unit, down: () -> Unit, remove: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (b.kind) { "text" -> when (b.style) { 0 -> "Titel"; 1 -> "Überschrift"; else -> "Text" }; "table" -> "Tabelle"; "image" -> "Bild"; "line" -> "Trennlinie"; else -> "Seitenumbruch" },
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                )
+                IconButton(up, Modifier.size(40.dp), enabled = !first) { Icon(Icons.Filled.ArrowUpward, "Nach oben") }
+                IconButton(down, Modifier.size(40.dp), enabled = !last) { Icon(Icons.Filled.ArrowDownward, "Nach unten") }
+                IconButton(remove, Modifier.size(40.dp)) { Icon(Icons.Filled.Delete, "Entfernen") }
+            }
+            Column(Modifier.padding(end = 8.dp)) {
+                when (b.kind) {
+                    "text" -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(b.style == 0, { b.style = 0 }, { Text("Titel") })
+                                FilterChip(b.style == 1, { b.style = 1 }, { Text("Überschrift") })
+                                FilterChip(b.style == 2, { b.style = 2 }, { Text("Text") })
+                                FilterChip(b.bold, { b.bold = !b.bold }, { Icon(Icons.Filled.FormatBold, "Fett", Modifier.size(18.dp)) })
+                                FilterChip(b.italic, { b.italic = !b.italic }, { Icon(Icons.Filled.FormatItalic, "Kursiv", Modifier.size(18.dp)) })
+                            }
+                        }
+                        AlignButtons(b)
+                        OutlinedTextField(b.text, { b.text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text eingeben …") })
+                    }
+                    "table" -> TableEditor(b)
+                    "image" -> {
+                        AsyncImage(File(b.path), null, Kit.imageLoader, Modifier.fillMaxWidth().height(150.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Fit)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Breite ${(b.pct * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Slider(b.pct, { b.pct = it }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.2f..1f)
+                            AlignButtons(b)
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableEditor(b: Blk) {
+    val rows = b.rows
+    val cols = rows.maxOfOrNull { it.size } ?: 1
+    fun set(r: Int, c: Int, v: String) {
+        b.rows = rows.mapIndexed { ri, row -> if (ri != r) row else row.mapIndexed { ci, x -> if (ci == c) v else x } }
+    }
+    rows.forEachIndexed { r, row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (c in 0 until cols) OutlinedTextField(
+                row.getOrElse(c) { "" }, { set(r, c, it) }, Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = if (b.header && r == 0) androidx.compose.ui.text.font.FontWeight.Bold else null),
+            )
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AssistChip({ b.rows = rows + listOf(List(cols) { "" }) }, { Text("+ Zeile") })
+        AssistChip({ if (rows.size > 1) b.rows = rows.dropLast(1) }, { Text("− Zeile") })
+        AssistChip({ b.rows = rows.map { it + "" } }, { Text("+ Spalte") })
+        AssistChip({ if (cols > 1) b.rows = rows.map { it.take(cols - 1) } }, { Text("− Spalte") })
+        FilterChip(b.header, { b.header = !b.header }, { Text("Kopfzeile") })
+    }
+}
+
+// ───────────────────────── Image picker ─────────────────────────
+@Composable
+private fun ImagePicker(onDismiss: () -> Unit, onDone: (List<File>) -> Unit) {
+    val root = android.os.Environment.getExternalStorageDirectory()
+    val folder = Pd.imgFolder ?: File(root, "DCIM/Camera").takeIf { it.isDirectory } ?: File(root, "Pictures").takeIf { it.isDirectory } ?: root
+    val images = remember(folder) {
+        folder.listFiles()?.filter { it.isFile && it.extension.lowercase() in EXT }?.sortedByDescending { it.lastModified() }.orEmpty()
+    }
+    val picked = remember(folder) { mutableStateListOf<File>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Bilder wählen") },
+        text = {
+            Column {
+                TextButton({ pickImageFolder() }) { Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text(folder.name.ifBlank { "Speicher" }) }
+                if (images.isEmpty()) Text("Keine Bilder in diesem Ordner.", Modifier.padding(16.dp))
+                else LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(320.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(images, key = { it.path }) { f ->
+                        val idx = picked.indexOf(f)
+                        Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable { if (idx >= 0) picked.remove(f) else picked.add(f) }) {
+                            AsyncImage(f, null, Kit.imageLoader, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             if (idx >= 0) {
-                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp)) {
-                                    Box(contentAlignment = Alignment.Center) { Text("${idx + 1}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
+                                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)))
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp)) {
+                                    Box(contentAlignment = Alignment.Center) { Text("${idx + 1}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall) }
                                 }
                             }
                         }
                     }
                 }
-                Surface(tonalElevation = 3.dp) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(!Pd.a4, { Pd.a4 = false }, { Text("Bildgröße") })
-                            FilterChip(Pd.a4, { Pd.a4 = true }, { Text("A4") })
-                            Spacer(Modifier.weight(1f))
-                            TextButton({ if (Pd.picked.size == Pd.images.size) Pd.picked.clear() else { Pd.picked.clear(); Pd.picked.addAll(Pd.images) } }) {
-                                Text(if (Pd.picked.size == Pd.images.size) "Keine" else "Alle")
-                            }
-                        }
-                        Button({ name = folder.name; askName = true }, Modifier.fillMaxWidth(), enabled = Pd.picked.isNotEmpty() && !Pd.busy) {
-                            if (Pd.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Text(if (Pd.picked.isEmpty()) "Bilder antippen" else "PDF aus ${Pd.picked.size} Bildern erstellen")
-                        }
-                    }
-                }
             }
-        }
-    }
-
-    if (askName) AlertDialog(
-        onDismissRequest = { askName = false },
-        title = { Text("Name des PDFs") },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, suffix = { Text(".pdf") }) },
-        confirmButton = {
-            TextButton({
-                askName = false
-                val dir = Pd.folder ?: return@TextButton
-                val list = Pd.picked.toList(); val a4 = Pd.a4; val nm = name
-                Pd.busy = true
-                scope.launch {
-                    val res = withContext(Dispatchers.IO) { runCatching { makePdf(list, freeName(dir, nm), a4) } }
-                    Pd.busy = false
-                    res.onSuccess { Kit.host.toast("Gespeichert: ${it.name}"); Pd.load(dir.path); Kit.host.openFile(it.path) }
-                        .onFailure { Kit.host.toast("Fehler: ${it.message}") }
-                }
-            }) { Text("Erstellen") }
         },
-        dismissButton = { TextButton({ askName = false }) { Text("Abbrechen") } },
+        confirmButton = { TextButton({ onDone(picked.toList()) }, enabled = picked.isNotEmpty()) { Text(if (picked.isEmpty()) "Hinzufügen" else "${picked.size} hinzufügen") } },
+        dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
     )
 }

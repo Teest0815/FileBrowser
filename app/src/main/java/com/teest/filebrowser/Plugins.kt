@@ -84,7 +84,7 @@ val PLUGINS: List<PluginInfo> = listOf(
     ),
     PluginInfo(
         "pdfmaker", "PDF-Ersteller",
-        "Aus Fotos eines Ordners ein PDF machen: Bilder in der gewünschten Reihenfolge antippen, Seitengröße wählen (Bildgröße oder A4) und speichern.",
+        "PDFs selbst erstellen: Texte mit Titel und Überschriften, Tabellen, Bilder, Trennlinien und Seitenumbrüche, mit Seitenzahlen. Dokumente werden gespeichert und lassen sich später weiter bearbeiten.",
         "com.teest.filebrowser.pdfmaker", "Plugin-PDF.apk", "com.teest.filebrowser.pdfmaker.Entry", Icons.Filled.PictureAsPdf, fullscreen = true,
     ),
     PluginInfo(
