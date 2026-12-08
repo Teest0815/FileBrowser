@@ -76,7 +76,7 @@ private fun layoutOf(text: String, paint: TextPaint, width: Int, align: Int): St
 private fun Pager.drawText(l: StaticLayout) {
     var i = 0
     while (i < l.lineCount) {
-        ensure(l.getLineBottom(i) - l.getLineTop(i))
+        ensure((l.getLineBottom(i) - l.getLineTop(i)).toFloat())
         val avail = LIMIT - y
         var j = i
         while (j + 1 < l.lineCount && l.getLineBottom(j + 1) - l.getLineTop(i) <= avail) j++
