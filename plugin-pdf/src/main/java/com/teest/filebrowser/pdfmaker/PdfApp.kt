@@ -73,6 +73,7 @@ private object Pd {
     val undo = ArrayList<String>()
     val redo = ArrayList<String>()
     var undoRev by mutableIntStateOf(0)
+    var zoom by mutableFloatStateOf(1f)
     var imgFolder by mutableStateOf<File?>(null)
     var rev by mutableIntStateOf(0)
 }
@@ -222,6 +223,8 @@ private fun Editor(doc: Doc) {
     var busy by remember { mutableStateOf(false) }
     var pickImages by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
+    var setup by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
     KitBackHandler { close(doc) }
     LaunchedEffect(doc) { while (true) { delay(3000); Store.save(doc) } }
     // undo history: a snapshot whenever the document has changed (checked twice a second)
@@ -238,6 +241,7 @@ private fun Editor(doc: Doc) {
         val o = org.json.JSONObject(json)
         val a = o.getJSONArray("blocks")
         doc.title = o.optString("title", doc.title); doc.pageNumbers = o.optBoolean("pn", true)
+        doc.margin = o.optInt("m", 50); doc.landscape = o.optBoolean("ls"); doc.header = o.optString("hd"); doc.footer = o.optString("ft")
         doc.blocks.clear(); for (i in 0 until a.length()) doc.blocks.add(Blk.fromJson(a.getJSONObject(i)))
         if (doc.blocks.isEmpty()) doc.blocks.add(Blk("text"))
         Pd.focus = null; last = json; Pd.undoRev++
@@ -246,7 +250,7 @@ private fun Editor(doc: Doc) {
     val onRedo = { if (Pd.redo.isNotEmpty()) { val cur = doc.toJson().toString(); val p = Pd.redo.removeAt(Pd.redo.lastIndex); Pd.undo.add(cur); restore(p) } }
     DisposableEffect(doc) { onDispose { Store.save(doc) } }
 
-    fun export() {
+    fun export(docx: Boolean) {
         Store.save(doc)
         busy = true
         scope.launch {
@@ -254,9 +258,11 @@ private fun Editor(doc: Doc) {
                 runCatching {
                     val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).also { it.mkdirs() }
                     val base = doc.title.trim().ifBlank { "Dokument" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                    var f = File(dir, "$base.pdf"); var n = 2
-                    while (f.exists()) { f = File(dir, "$base ($n).pdf"); n++ }
-                    renderPdf(doc, f); f
+                    val ext = if (docx) "docx" else "pdf"
+                    var f = File(dir, "$base.$ext"); var n = 2
+                    while (f.exists()) { f = File(dir, "$base ($n).$ext"); n++ }
+                    if (docx) renderDocx(doc, f) else renderPdf(doc, f)
+                    f
                 }
             }
             busy = false
@@ -267,9 +273,16 @@ private fun Editor(doc: Doc) {
 
     KitScreen(doc.title.ifBlank { "Dokument" }, onBack = { close(doc) }, actions = {
         IconButton({ rename = true }) { Icon(Icons.Filled.Edit, "Dateiname") }
+        IconButton({ setup = true }) { Icon(Icons.Filled.Tune, "Seite einrichten") }
         if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp, start = 8.dp).size(22.dp), strokeWidth = 2.dp)
-        else FilledTonalButton({ export() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
-            Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("PDF")
+        else Box {
+            FilledTonalButton({ exportMenu = true }, contentPadding = PaddingValues(start = 14.dp, end = 8.dp)) {
+                Icon(Icons.Filled.PictureAsPdf, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Export"); Icon(Icons.Filled.ArrowDropDown, null)
+            }
+            DropdownMenu(exportMenu, { exportMenu = false }) {
+                DropdownMenuItem({ Text("Als PDF speichern") }, { exportMenu = false; export(false) }, leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) })
+                DropdownMenuItem({ Text("Als Word-Datei (.docx)") }, { exportMenu = false; export(true) }, leadingIcon = { Icon(Icons.Filled.Description, null) })
+            }
         }
         Spacer(Modifier.width(8.dp))
     }) {
@@ -277,27 +290,53 @@ private fun Editor(doc: Doc) {
             Toolbar(doc, onImages = { pickImages = true }, onUndo = onUndo, onRedo = onRedo)
             val d = LocalDensity.current
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF8A8E99))) {
-                val paper = constraints.maxWidth - with(d) { 16.dp.toPx() }
-                val sc = paper / 595f                     // pixels per pt: the page on screen is as wide as the PDF page
-                val m = with(d) { (50 * sc).toDp() }
-                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                    item(key = "top") { Spacer(Modifier.fillMaxWidth().height(m).background(Color.White)) }
-                    items(doc.blocks, key = { it.key }) { b ->
-                        val idx = doc.blocks.indexOf(b)
-                        var num = 0
-                        if (b.kind == "text" && b.list == 2) { var k = idx; while (k >= 0 && doc.blocks[k].kind == "text" && doc.blocks[k].list == 2) { num++; k-- } }
-                        PaperBlock(doc, b, num, sc, d, Modifier.fillMaxWidth().background(Color.White).padding(horizontal = m))
+                val base = constraints.maxWidth - with(d) { 16.dp.toPx() }
+                val paper = base * Pd.zoom
+                val sc = paper / doc.pageW                   // pixels per pt: the page on screen is as wide as the PDF page
+                val m = with(d) { (doc.margin * sc).toDp() }
+                val pageDp = with(d) { paper.toDp() }
+                val list: @Composable () -> Unit = {
+                    LazyColumn(Modifier.width(pageDp).fillMaxHeight()) {
+                        item(key = "top") {
+                            Box(Modifier.fillMaxWidth().height(m.coerceAtLeast(with(d) { (28 * sc).toDp() })).background(Color.White).padding(horizontal = m), contentAlignment = Alignment.BottomCenter) {
+                                MarginField(doc.header, { doc.header = it }, "Kopfzeile", TextAlign.Center, sc, d)
+                            }
+                        }
+                        items(doc.blocks, key = { it.key }) { b ->
+                            val idx = doc.blocks.indexOf(b)
+                            var num = 0
+                            if (b.kind == "text" && b.list == 2) { var k = idx; while (k >= 0 && doc.blocks[k].kind == "text" && doc.blocks[k].list == 2) { num++; k-- } }
+                            PaperBlock(doc, b, num, sc, d, Modifier.fillMaxWidth().background(Color.White).padding(horizontal = m))
+                        }
+                        item(key = "bottom") {
+                            Box(Modifier.fillMaxWidth().height(m.coerceAtLeast(with(d) { (34 * sc).toDp() })).background(Color.White).clickable {
+                                val last = doc.blocks.lastOrNull()
+                                if (last == null || last.kind != "text" || last.text.isNotEmpty()) doc.blocks.add(Blk("text"))
+                                Pd.focus = doc.blocks.last(); Pd.focusKey = doc.blocks.last().key
+                            }.padding(horizontal = m), contentAlignment = Alignment.TopCenter) {
+                                MarginField(doc.footer, { doc.footer = it }, "Fußzeile", TextAlign.Start, sc, d)
+                            }
+                        }
+                        item(key = "gap") { Spacer(Modifier.height(24.dp)) }
                     }
-                    item(key = "bottom") { Spacer(Modifier.fillMaxWidth().height(m).background(Color.White).clickable {
-                        val last = doc.blocks.lastOrNull()
-                        if (last == null || last.kind != "text" || last.text.isNotEmpty()) doc.blocks.add(Blk("text"))
-                        Pd.focus = doc.blocks.last(); Pd.focusKey = doc.blocks.last().key
-                    }) }
-                    item(key = "gap") { Spacer(Modifier.height(24.dp)) }
+                }
+                if (Pd.zoom <= 1f) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { list() }
+                else Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) { list() }
+            }
+            // status bar: words and zoom
+            Surface(tonalElevation = 3.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val words = doc.blocks.sumOf { b -> if (b.kind == "text") b.text.trim().split(Regex("\\s+")).count { it.isNotEmpty() } else 0 }
+                    val chars = doc.blocks.sumOf { b -> if (b.kind == "text") b.text.length else 0 }
+                    Text("$words Wörter · $chars Zeichen", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    IconButton({ Pd.zoom = (Pd.zoom - 0.25f).coerceAtLeast(0.5f) }, Modifier.size(36.dp)) { Icon(Icons.Filled.Remove, "Verkleinern", Modifier.size(18.dp)) }
+                    Text("${(Pd.zoom * 100).toInt()} %", Modifier.widthIn(min = 44.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+                    IconButton({ Pd.zoom = (Pd.zoom + 0.25f).coerceAtMost(2.5f) }, Modifier.size(36.dp)) { Icon(Icons.Filled.Add, "Vergrößern", Modifier.size(18.dp)) }
                 }
             }
         }
     }
+    if (setup) PageSetup(doc) { setup = false }
     if (rename) {
         var t by remember { mutableStateOf(doc.title) }
         AlertDialog(
@@ -397,6 +436,7 @@ private fun Toolbar(doc: Doc, onImages: () -> Unit, onUndo: () -> Unit, onRedo: 
             if (f != null && f.kind == "image") Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Breite ${(f.pct * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
                 Slider(f.pct, { f.pct = it }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.2f..1f)
+                FilterChip(f.wrap, { f.wrap = !f.wrap }, { Text("Text umfließen") })
             }
         }
     }
@@ -514,6 +554,47 @@ private fun ParagraphField(doc: Doc, b: Blk, num: Int, sc: Float, d: Density) {
             cursorBrush = SolidColor(PAPER_BLUE), visualTransformation = vt,
         )
     }
+}
+
+@Composable
+private fun MarginField(value: String, onChange: (String) -> Unit, hint: String, align: TextAlign, sc: Float, d: Density) {
+    BasicTextField(
+        value, onChange, Modifier.fillMaxWidth(),
+        textStyle = TextStyle(fontSize = with(d) { (9 * sc).toSp() }, color = Color.Gray, textAlign = align),
+        cursorBrush = SolidColor(PAPER_BLUE), singleLine = true,
+        decorationBox = { inner ->
+            Box(contentAlignment = when (align) { TextAlign.Center -> Alignment.Center; else -> Alignment.CenterStart }) {
+                if (value.isEmpty()) Text(hint, color = Color(0xFFBDBDBD), fontSize = with(d) { (9 * sc).toSp() }, modifier = Modifier.fillMaxWidth(), textAlign = align)
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun PageSetup(doc: Doc, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose, title = { Text("Seite einrichten") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Ausrichtung", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!doc.landscape, { doc.landscape = false }, { Text("Hochformat") })
+                    FilterChip(doc.landscape, { doc.landscape = true }, { Text("Querformat") })
+                }
+                Text("Seitenränder", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(25 to "Schmal", 50 to "Normal", 70 to "Breit").forEach { (v, n) -> FilterChip(doc.margin == v, { doc.margin = v }, { Text(n) }) }
+                }
+                OutlinedTextField(doc.header, { doc.header = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Kopfzeile") })
+                OutlinedTextField(doc.footer, { doc.footer = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Fußzeile") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(doc.pageNumbers, { doc.pageNumbers = it }); Spacer(Modifier.width(10.dp)); Text("Seitenzahlen")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Fertig") } },
+    )
 }
 
 // ───────────────────────── Image picker ─────────────────────────

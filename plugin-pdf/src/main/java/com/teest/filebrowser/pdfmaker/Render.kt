@@ -24,11 +24,6 @@ import android.text.style.UnderlineSpan
 import java.io.File
 import kotlin.math.max
 
-private const val PW = 595
-private const val PH = 842
-private const val M = 50f
-private const val CW = PW - 2 * M
-private const val LIMIT = PH - 60f
 
 fun loadBitmap(f: File, maxSide: Int = 1800): Bitmap? {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -49,26 +44,36 @@ fun loadBitmap(f: File, maxSide: Int = 1800): Bitmap? {
     return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot) }, true)
 }
 
-private class Pager(val pdf: PdfDocument, val numbers: Boolean) {
+private class Pager(val pdf: PdfDocument, val doc: Doc) {
+    val PW = doc.pageW; val PH = doc.pageH
+    val M = doc.margin.toFloat()
+    val top = if (doc.header.isNotBlank()) max(M, 44f) else M
+    val bottom = PH - (if (doc.footer.isNotBlank() || doc.pageNumbers) max(M, 48f) else M)
+    val CW = PW - 2 * M
     var page: PdfDocument.Page? = null
     var n = 0
-    var y = M
+    var y = top
+    // an image the text flows around: where it ends, how wide it is (with gap) and on which side
+    var floatBottom = 0f; var floatW = 0f; var floatSide = 0; var floatPage = -1
     val canvas: Canvas get() = page!!.canvas
 
-    fun newPage() { finish(); n++; page = pdf.startPage(PdfDocument.PageInfo.Builder(PW, PH, n).create()); y = M }
-    fun ensure(h: Float) { if (page == null) newPage() else if (y + h > LIMIT && y > M) newPage() }
+    fun newPage() { finish(); n++; page = pdf.startPage(PdfDocument.PageInfo.Builder(PW, PH, n).create()); y = top; floatPage = -1 }
+    fun ensure(h: Float) { if (page == null) newPage() else if (y + h > bottom && y > top) newPage() }
+    /** After a block that cannot flow around the image: continue below it. */
+    fun clearFloat() { if (floatPage == n && y < floatBottom) y = floatBottom; floatPage = -1 }
     fun finish() {
         val p = page ?: return
-        if (numbers) {
-            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.GRAY; textAlign = Paint.Align.CENTER }
-            p.canvas.drawText("Seite $n", PW / 2f, PH - 28f, tp)
-        }
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.GRAY }
+        if (doc.header.isNotBlank()) { tp.textAlign = Paint.Align.CENTER; p.canvas.drawText(doc.header, PW / 2f, 28f, tp) }
+        if (doc.footer.isNotBlank()) { tp.textAlign = Paint.Align.LEFT; p.canvas.drawText(doc.footer, M, PH - 26f, tp) }
+        if (doc.pageNumbers) { tp.textAlign = Paint.Align.RIGHT; p.canvas.drawText("Seite $n", PW - M, PH - 26f, tp) }
         pdf.finishPage(p); page = null
     }
 }
 
-private fun layoutOf(text: CharSequence, paint: TextPaint, width: Int, align: Int, spacing: Float = 1.15f): StaticLayout =
+private fun layoutOf(text: CharSequence, paint: TextPaint, width: Int, align: Int, spacing: Float = 1.15f, left: IntArray? = null, right: IntArray? = null): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width))
+        .also { if (left != null && right != null) it.setIndents(left, right) }
         .setAlignment(when (align) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL })
         .setLineSpacing(0f, spacing).setIncludePad(false).build()
 
@@ -99,10 +104,11 @@ private fun spannable(b: Blk): SpannableStringBuilder {
 
 /** Draws a text layout at x; long texts continue on the next page line by line. */
 private fun Pager.drawText(l: StaticLayout, x: Float, w: Float) {
+    val limit = bottom
     var i = 0
     while (i < l.lineCount) {
         ensure((l.getLineBottom(i) - l.getLineTop(i)).toFloat())
-        val avail = LIMIT - y
+        val avail = limit - y
         var j = i
         while (j + 1 < l.lineCount && l.getLineBottom(j + 1) - l.getLineTop(i) <= avail) j++
         val h = (l.getLineBottom(j) - l.getLineTop(i)).toFloat()
@@ -119,66 +125,92 @@ private fun Pager.drawText(l: StaticLayout, x: Float, w: Float) {
 
 fun renderPdf(doc: Doc, out: File) {
     val pdf = PdfDocument()
-    val pg = Pager(pdf, doc.pageNumbers)
+    val pg = Pager(pdf, doc)
+    val M = pg.M; val CW = pg.CW
     try {
         pg.newPage()
         var numbered = 0
-        for (b in doc.blocks) { if (b.kind != "text") numbered = 0; when (b.kind) {
-            "text" -> {
-                numbered = if (b.list == 2) numbered + 1 else 0
-                val indent = if (b.list != 0) 22f else 0f
-                val src: CharSequence = if (b.text.isEmpty()) SpannableStringBuilder(" ").apply {
-                    setSpan(AbsoluteSizeSpan(b.base.size, false), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                } else spannable(b)
-                val l = layoutOf(src, basePaint(), (CW - indent).toInt(), b.align)
-                if (b.list != 0) {
-                    pg.ensure((l.getLineBottom(0) - l.getLineTop(0)).toFloat())
-                    val mark = layoutOf(if (b.list == 1) "\u2022" else "$numbered.", basePaint().apply { textSize = (b.cs.firstOrNull() ?: b.base).size.toFloat() }, 22, 0)
-                    pg.canvas.save(); pg.canvas.translate(M + 2f, pg.y); mark.draw(pg.canvas); pg.canvas.restore()
-                }
-                pg.drawText(l, M + indent, CW - indent)
-                pg.y += if ((b.cs.maxOfOrNull { it.size } ?: b.base.size) >= 18) 8f else 4f
-            }
-            "line" -> {
-                pg.ensure(14f)
-                val p = Paint().apply { color = Color.LTGRAY; strokeWidth = 1f }
-                pg.canvas.drawLine(M, pg.y + 6f, M + CW, pg.y + 6f, p)
-                pg.y += 14f
-            }
-            "break" -> pg.newPage()
-            "image" -> {
-                val bmp = loadBitmap(File(b.path)) ?: continue
-                var w = CW * b.pct
-                var h = w * bmp.height / bmp.width
-                if (h > LIMIT - M) { h = LIMIT - M; w = h * bmp.width / bmp.height }
-                pg.ensure(h)
-                val l = when (b.align) { 1 -> M + (CW - w) / 2f; 2 -> M + CW - w; else -> M }
-                pg.canvas.drawBitmap(bmp, null, RectF(l, pg.y, l + w, pg.y + h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-                bmp.recycle()
-                pg.y += h + 10f
-            }
-            "table" -> {
-                val cols = b.rows.maxOfOrNull { it.size } ?: 0
-                if (cols == 0) continue
-                val cw = CW / cols
-                val line = Paint().apply { color = Color.GRAY; strokeWidth = 0.7f; style = Paint.Style.STROKE }
-                val fill = Paint().apply { color = Color.rgb(230, 232, 238) }
-                b.rows.forEachIndexed { ri, row ->
-                    val head = b.header && ri == 0
-                    val paint = basePaint().apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, if (head) Typeface.BOLD else Typeface.NORMAL) }
-                    val ls = (0 until cols).map { c -> layoutOf(row.getOrElse(c) { "" }, paint, (cw - 10f).toInt(), 0) }
-                    val h = max(ls.maxOf { it.height }.toFloat(), 14f) + 10f
-                    pg.ensure(h)
-                    if (head) pg.canvas.drawRect(M, pg.y, M + CW, pg.y + h, fill)
-                    ls.forEachIndexed { c, l ->
-                        pg.canvas.save(); pg.canvas.translate(M + c * cw + 5f, pg.y + 5f); l.draw(pg.canvas); pg.canvas.restore()
-                        pg.canvas.drawRect(M + c * cw, pg.y, M + (c + 1) * cw, pg.y + h, line)
+        for (b in doc.blocks) {
+            if (b.kind != "text") numbered = 0
+            when (b.kind) {
+                "text" -> {
+                    numbered = if (b.list == 2) numbered + 1 else 0
+                    val indent = if (b.list != 0) 22f else 0f
+                    val src: CharSequence = if (b.text.isEmpty()) SpannableStringBuilder(" ").apply {
+                        setSpan(AbsoluteSizeSpan(b.base.size, false), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else spannable(b)
+                    val width = (CW - indent).toInt()
+                    var l = layoutOf(src, basePaint(), width, b.align)
+                    // next to a floating image: the first lines get shorter (indented on the image's side)
+                    if (pg.floatPage == pg.n && pg.y < pg.floatBottom) {
+                        val remain = pg.floatBottom - pg.y
+                        repeat(2) {
+                            var k = 0
+                            while (k < l.lineCount && l.getLineTop(k) < remain) k++
+                            if (k > 0) {
+                                val ind = IntArray(k + 1) { if (it < k) pg.floatW.toInt() else 0 }
+                                val zero = IntArray(k + 1)
+                                l = if (pg.floatSide == 0) layoutOf(src, basePaint(), width, b.align, left = ind, right = zero)
+                                else layoutOf(src, basePaint(), width, b.align, left = zero, right = ind)
+                            }
+                        }
                     }
-                    pg.y += h
+                    if (b.list != 0) {
+                        pg.ensure((l.getLineBottom(0) - l.getLineTop(0)).toFloat())
+                        val mark = layoutOf(if (b.list == 1) "\u2022" else "$numbered.", basePaint().apply { textSize = (b.cs.firstOrNull() ?: b.base).size.toFloat() }, 22, 0)
+                        pg.canvas.save(); pg.canvas.translate(M + 2f, pg.y); mark.draw(pg.canvas); pg.canvas.restore()
+                    }
+                    pg.drawText(l, M + indent, CW - indent)
+                    pg.y += if ((b.cs.maxOfOrNull { it.size } ?: b.base.size) >= 18) 8f else 4f
                 }
-                pg.y += 12f
+                "line" -> {
+                    pg.clearFloat()
+                    pg.ensure(14f)
+                    val p = Paint().apply { color = Color.LTGRAY; strokeWidth = 1f }
+                    pg.canvas.drawLine(M, pg.y + 6f, M + CW, pg.y + 6f, p)
+                    pg.y += 14f
+                }
+                "break" -> { pg.clearFloat(); pg.newPage() }
+                "image" -> {
+                    val bmp = loadBitmap(File(b.path)) ?: continue
+                    val flows = b.wrap && b.pct < 0.9f && b.align != 1
+                    if (!flows) pg.clearFloat()
+                    var w = CW * b.pct
+                    var h = w * bmp.height / bmp.width
+                    val maxH = pg.bottom - pg.top
+                    if (h > maxH) { h = maxH; w = h * bmp.width / bmp.height }
+                    pg.ensure(h)
+                    val l = when (b.align) { 1 -> M + (CW - w) / 2f; 2 -> M + CW - w; else -> M }
+                    pg.canvas.drawBitmap(bmp, null, RectF(l, pg.y, l + w, pg.y + h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+                    bmp.recycle()
+                    if (flows) {
+                        pg.floatBottom = pg.y + h + 6f; pg.floatW = w + 12f; pg.floatSide = if (b.align == 2) 2 else 0; pg.floatPage = pg.n
+                    } else pg.y += h + 10f
+                }
+                "table" -> {
+                    pg.clearFloat()
+                    val cols = b.rows.maxOfOrNull { it.size } ?: 0
+                    if (cols == 0) continue
+                    val cw = CW / cols
+                    val line = Paint().apply { color = Color.GRAY; strokeWidth = 0.7f; style = Paint.Style.STROKE }
+                    val fill = Paint().apply { color = Color.rgb(230, 232, 238) }
+                    b.rows.forEachIndexed { ri, row ->
+                        val head = b.header && ri == 0
+                        val paint = basePaint().apply { textSize = 11f; typeface = Typeface.create(Typeface.SANS_SERIF, if (head) Typeface.BOLD else Typeface.NORMAL) }
+                        val ls = (0 until cols).map { c -> layoutOf(row.getOrElse(c) { "" }, paint, (cw - 10f).toInt(), 0) }
+                        val h = max(ls.maxOf { it.height }.toFloat(), 14f) + 10f
+                        pg.ensure(h)
+                        if (head) pg.canvas.drawRect(M, pg.y, M + CW, pg.y + h, fill)
+                        ls.forEachIndexed { c, l ->
+                            pg.canvas.save(); pg.canvas.translate(M + c * cw + 5f, pg.y + 5f); l.draw(pg.canvas); pg.canvas.restore()
+                            pg.canvas.drawRect(M + c * cw, pg.y, M + (c + 1) * cw, pg.y + h, line)
+                        }
+                        pg.y += h
+                    }
+                    pg.y += 12f
+                }
             }
-        } }
+        }
         pg.finish()
         out.outputStream().use { pdf.writeTo(it) }
     } finally { pdf.close() }

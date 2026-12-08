@@ -34,6 +34,7 @@ class Blk(val kind: String) {
     var header by mutableStateOf(true)
     var path by mutableStateOf("")
     var pct by mutableFloatStateOf(1f)
+    var wrap by mutableStateOf(false)                      // image: text flows around it (PDF)
 
     val text: String get() = tfv.text
 
@@ -47,7 +48,7 @@ class Blk(val kind: String) {
             runs.put(run(j - i, cs[i])); i = j
         }
         return JSONObject().put("k", kind).put("t", text).put("c", runs).put("d", run(0, base)).put("a", align).put("l", list)
-            .put("r", JSONArray(rows.map { JSONArray(it) })).put("h", header).put("p", path).put("w", pct.toDouble())
+            .put("r", JSONArray(rows.map { JSONArray(it) })).put("h", header).put("p", path).put("w", pct.toDouble()).put("wr", wrap)
     }
 
     companion object {
@@ -61,7 +62,7 @@ class Blk(val kind: String) {
 
         fun fromJson(o: JSONObject) = Blk(o.getString("k")).also {
             val t = o.optString("t")
-            it.align = o.optInt("a"); it.header = o.optBoolean("h", true); it.path = o.optString("p"); it.pct = o.optDouble("w", 1.0).toFloat()
+            it.align = o.optInt("a"); it.header = o.optBoolean("h", true); it.path = o.optString("p"); it.pct = o.optDouble("w", 1.0).toFloat(); it.wrap = o.optBoolean("wr")
             it.list = o.optInt("l")
             val r = o.optJSONArray("r")
             if (r != null && r.length() > 0) it.rows = (0 until r.length()).map { i -> val row = r.getJSONArray(i); (0 until row.length()).map { j -> row.getString(j) } }
@@ -83,9 +84,16 @@ class Blk(val kind: String) {
 class Doc(val id: String) {
     var title by mutableStateOf("Neues Dokument")
     var pageNumbers by mutableStateOf(true)
+    var margin by mutableIntStateOf(50)                    // pt: 25 narrow, 50 normal, 70 wide
+    var landscape by mutableStateOf(false)
+    var header by mutableStateOf("")
+    var footer by mutableStateOf("")
     val blocks = mutableStateListOf<Blk>()
 
-    fun toJson() = JSONObject().put("title", title).put("pn", pageNumbers).put("blocks", JSONArray(blocks.map { it.toJson() }))
+    val pageW: Int get() = if (landscape) 842 else 595
+    val pageH: Int get() = if (landscape) 595 else 842
+
+    fun toJson() = JSONObject().put("title", title).put("pn", pageNumbers).put("m", margin).put("ls", landscape).put("hd", header).put("ft", footer).put("blocks", JSONArray(blocks.map { it.toJson() }))
 }
 
 /** Documents are kept as small JSON files, so they can be edited again later. */
@@ -103,6 +111,7 @@ object Store {
         val o = JSONObject(File(dir, "$id.json").readText())
         Doc(id).also { d ->
             d.title = o.optString("title", "Dokument"); d.pageNumbers = o.optBoolean("pn", true)
+            d.margin = o.optInt("m", 50); d.landscape = o.optBoolean("ls"); d.header = o.optString("hd"); d.footer = o.optString("ft")
             val a = o.getJSONArray("blocks"); for (i in 0 until a.length()) d.blocks.add(Blk.fromJson(a.getJSONObject(i)))
             if (d.blocks.isEmpty()) d.blocks.add(Blk("text"))
         }
