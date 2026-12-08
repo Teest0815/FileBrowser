@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,6 +72,9 @@ private object Pd {
     var doc by mutableStateOf<Doc?>(null)
     var focus by mutableStateOf<Blk?>(null)          // block the toolbar works on
     var focusKey by mutableStateOf<Long?>(null)      // block that should get the keyboard
+    val undo = ArrayList<String>()
+    val redo = ArrayList<String>()
+    var undoRev by mutableIntStateOf(0)
     var imgFolder by mutableStateOf<File?>(null)
     var rev by mutableIntStateOf(0)
 }
@@ -221,6 +226,26 @@ private fun Editor(doc: Doc) {
     var rename by remember { mutableStateOf(false) }
     KitBackHandler { close(doc) }
     LaunchedEffect(doc) { while (true) { delay(3000); Store.save(doc) } }
+    // undo history: a snapshot whenever the document has changed (checked twice a second)
+    var last by remember(doc) { mutableStateOf(doc.toJson().toString()) }
+    LaunchedEffect(doc) {
+        Pd.undo.clear(); Pd.redo.clear()
+        while (true) {
+            delay(500)
+            val now = doc.toJson().toString()
+            if (now != last) { Pd.undo.add(last); if (Pd.undo.size > 60) Pd.undo.removeAt(0); Pd.redo.clear(); last = now; Pd.undoRev++ }
+        }
+    }
+    fun restore(json: String) {
+        val o = org.json.JSONObject(json)
+        val a = o.getJSONArray("blocks")
+        doc.title = o.optString("title", doc.title); doc.pageNumbers = o.optBoolean("pn", true)
+        doc.blocks.clear(); for (i in 0 until a.length()) doc.blocks.add(Blk.fromJson(a.getJSONObject(i)))
+        if (doc.blocks.isEmpty()) doc.blocks.add(Blk("text"))
+        Pd.focus = null; last = json; Pd.undoRev++
+    }
+    val onUndo = { if (Pd.undo.isNotEmpty()) { val cur = doc.toJson().toString(); val p = Pd.undo.removeAt(Pd.undo.lastIndex); Pd.redo.add(cur); restore(p) } }
+    val onRedo = { if (Pd.redo.isNotEmpty()) { val cur = doc.toJson().toString(); val p = Pd.redo.removeAt(Pd.redo.lastIndex); Pd.undo.add(cur); restore(p) } }
     DisposableEffect(doc) { onDispose { Store.save(doc) } }
 
     fun export() {
@@ -251,7 +276,7 @@ private fun Editor(doc: Doc) {
         Spacer(Modifier.width(8.dp))
     }) {
         Column(Modifier.fillMaxSize()) {
-            Toolbar(doc, onImages = { pickImages = true })
+            Toolbar(doc, onImages = { pickImages = true }, onUndo = onUndo, onRedo = onRedo)
             val d = LocalDensity.current
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF8A8E99))) {
                 val paper = constraints.maxWidth - with(d) { 16.dp.toPx() }
@@ -294,14 +319,17 @@ private fun Editor(doc: Doc) {
 
 @Composable
 private fun TBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(40.dp), enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
-        containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)) {
+    // dark symbol on the light container (or the reverse) whatever accent colour is set, plus an outline so the state is always visible
+    val cs = MaterialTheme.colorScheme
+    IconButton(onClick, Modifier.size(40.dp).then(if (active) Modifier.border(1.5.dp, cs.onSurface, CircleShape) else Modifier), enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
+        containerColor = if (active) cs.surfaceVariant else Color.Transparent,
+        contentColor = cs.onSurface, disabledContentColor = cs.onSurface.copy(alpha = 0.38f))) {
         Icon(icon, desc, Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun Toolbar(doc: Doc, onImages: () -> Unit) {
+private fun Toolbar(doc: Doc, onImages: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var fontMenu by remember { mutableStateOf(false) }
     var styleMenu by remember { mutableStateOf(false) }
@@ -315,6 +343,9 @@ private fun Toolbar(doc: Doc, onImages: () -> Unit) {
                 FilterChip(tab == 0, { tab = 0 }, { Text("Start") })
                 FilterChip(tab == 1, { tab = 1 }, { Text("Einfügen") })
                 Spacer(Modifier.weight(1f))
+                val rev = Pd.undoRev
+                TBtn(Icons.AutoMirrored.Filled.Undo, "Rückgängig", enabled = rev >= 0 && Pd.undo.isNotEmpty()) { onUndo() }
+                TBtn(Icons.AutoMirrored.Filled.Redo, "Wiederholen", enabled = rev >= 0 && Pd.redo.isNotEmpty()) { onRedo() }
                 val i = if (f != null) doc.blocks.indexOf(f) else -1
                 TBtn(Icons.Filled.ArrowUpward, "Nach oben", enabled = f != null && i > 0) { doc.blocks.removeAt(i); doc.blocks.add(i - 1, f!!) }
                 TBtn(Icons.Filled.ArrowDownward, "Nach unten", enabled = f != null && i < doc.blocks.lastIndex) { doc.blocks.removeAt(i); doc.blocks.add(i + 1, f!!) }
