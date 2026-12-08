@@ -140,7 +140,7 @@ fun BulkRenameDialog(state: AppState, files: List<File>, onClose: () -> Unit) {
 }
 
 @Composable
-private fun SingleRename(state: AppState, f: File, onClose: () -> Unit) {
+fun SingleRename(state: AppState, f: File, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(f.name) }
     AlertDialog(
