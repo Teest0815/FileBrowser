@@ -363,7 +363,6 @@ private fun toggle(state: AppState, f: File) {
  * A file row. Tap opens (or toggles while selecting), long-press starts a multi-selection,
  * the ⋮ button opens the single-file menu.
  */
-@OptIn(ExperimentalFoundationApi::class)
 /** Grid cell: big thumbnail, name below. Tap opens, long-press selects. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -392,6 +391,7 @@ fun FileTile(f: File, state: AppState, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileRow(
     f: File,

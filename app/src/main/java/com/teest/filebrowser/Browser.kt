@@ -71,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.CheckCircle
@@ -393,7 +394,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                 androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 96.dp),
             ) {
-                items(shown, key = { it.path }) { f ->
+                gridItems(shown, key = { it.path }) { f ->
                     FileTile(f, state, { if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown) }, Modifier.animateItem())
                 }
             }
