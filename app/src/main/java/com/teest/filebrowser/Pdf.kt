@@ -263,6 +263,7 @@ fun PdfViewer(state: AppState, file: File) {
     DisposableEffect(holder) { onDispose { holder?.close() } }
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 
+    var night by remember { mutableStateOf(state.settings.pdfNight) }
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
@@ -272,7 +273,6 @@ fun PdfViewer(state: AppState, file: File) {
     val pager = rememberPagerState(initialPage = PdfMemory.lastPage(ctx, file).coerceIn(0, (pageCount - 1).coerceAtLeast(0))) { pageCount }
     var bookmarks by remember(file) { mutableStateOf(PdfMemory.bookmarks(ctx, file)) }
     var indexOpen by remember { mutableStateOf(false) }
-    var night by remember { mutableStateOf(state.settings.pdfNight) }
     // continue where you stopped reading
     LaunchedEffect(pager.currentPage) { if (pageCount > 0) PdfMemory.setLastPage(ctx, file, pager.currentPage) }
     val vscope = rememberCoroutineScope()
