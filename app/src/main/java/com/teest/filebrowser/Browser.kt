@@ -188,7 +188,7 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                         }
                         Box {
                             IconButton({ sortMenu = true }) { Icon(Icons.Filled.Sort, "Sortieren") }
-                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                            AppMenu(sortMenu, { sortMenu = false }) {
                                 SortMode.entries.forEach { m ->
                                     DropdownMenuItem({ Text(m.label + if (m == state.sort) "  ✓" else "") },
                                         { state.sort = m; sortMenu = false })
@@ -408,7 +408,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                     ) {
                         gridItems(shown, key = { it.path }) { f ->
                             FileTile(f, state, { if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown) },
-                                if (anim) Modifier.animateItem() else Modifier)
+                                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (anim) androidx.compose.animation.core.spring(stiffness = 400f) else null))
                         }
                     }
                 }
@@ -426,7 +426,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                             if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown)
                         })
                     }
-                    Box(if (anim) Modifier.animateItem() else Modifier) { if (state.settings.swipeActions) SwipeRow(f, state, row) else row() }
+                    Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (anim) androidx.compose.animation.core.spring(stiffness = 400f) else null)) { if (state.settings.swipeActions) SwipeRow(f, state, row) else row() }
                 }
               }
             }

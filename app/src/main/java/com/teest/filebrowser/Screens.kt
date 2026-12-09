@@ -352,7 +352,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box {
                             FilterChip(minSize > 0, { sizeMenu = true }, { Text(if (minSize == 0L) "Größe" else "ab " + formatSize(minSize)) }, shape = androidx.compose.foundation.shape.CircleShape)
-                            DropdownMenu(sizeMenu, { sizeMenu = false }) {
+                            AppMenu(sizeMenu, { sizeMenu = false }) {
                                 listOf(0L to "Beliebig", 1_000_000L to "ab 1 MB", 10_000_000L to "ab 10 MB", 100_000_000L to "ab 100 MB", 1_000_000_000L to "ab 1 GB").forEach { (v, n) ->
                                     DropdownMenuItem({ Text(n) }, { minSize = v; sizeMenu = false })
                                 }
@@ -360,7 +360,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
                         }
                         Box {
                             FilterChip(age > 0, { ageMenu = true }, { Text(when (age) { 0 -> "Datum"; 1 -> "Heute"; 7 -> "7 Tage"; 30 -> "30 Tage"; else -> "1 Jahr" }) }, shape = androidx.compose.foundation.shape.CircleShape)
-                            DropdownMenu(ageMenu, { ageMenu = false }) {
+                            AppMenu(ageMenu, { ageMenu = false }) {
                                 listOf(0 to "Beliebig", 1 to "Heute", 7 to "Letzte 7 Tage", 30 to "Letzte 30 Tage", 365 to "Letztes Jahr").forEach { (v, n) ->
                                     DropdownMenuItem({ Text(n) }, { age = v; ageMenu = false })
                                 }
@@ -369,7 +369,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
                         FilterChip(content, { content = !content }, { Text("Auch im Text") }, shape = androidx.compose.foundation.shape.CircleShape)
                         Box {
                             FilterChip(false, { sortMenu = true }, { Text("Sortiert: " + sort.label) }, shape = androidx.compose.foundation.shape.CircleShape)
-                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                            AppMenu(sortMenu, { sortMenu = false }) {
                                 SearchSort.entries.forEach { m -> DropdownMenuItem({ Text(m.label) }, { sort = m; sortMenu = false }) }
                             }
                         }

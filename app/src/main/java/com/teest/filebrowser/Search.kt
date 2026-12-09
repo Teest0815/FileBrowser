@@ -274,7 +274,10 @@ fun LazyScrollThumb(
         canScroll = { count() > visibleCount() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
         onSeek = { f ->
             val span = count() - visibleCount()
-            scope.launch { state.scrollToItem((startIndex() + f * span).roundToInt().coerceAtLeast(0)) }
+            val t = (startIndex() + f * span).coerceAtLeast(0f)
+            val idx = t.toInt()
+            val off = ((t - idx) * avgItem()).roundToInt() // pixel-exact, so dragging scrolls smoothly instead of item by item
+            scope.launch { state.scrollToItem(idx, off) }
         },
         active = active,
         content = content,
@@ -290,17 +293,35 @@ fun GridScrollThumb(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    fun total() = state.layoutInfo.totalItemsCount
-    fun visible() = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1).toFloat()
+    // measured in rows: columns = items on the first visible row, row height = height of the first visible item
+    fun cols(): Int {
+        val v = state.layoutInfo.visibleItemsInfo
+        val y = v.firstOrNull()?.offset?.y ?: return 1
+        return v.count { it.offset.y == y }.coerceAtLeast(1)
+    }
+    fun rowH(): Float = (state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 1).toFloat().coerceAtLeast(1f)
+    fun totalRows() = (state.layoutInfo.totalItemsCount + cols() - 1) / cols()
+    fun visibleRows(): Float {
+        val info = state.layoutInfo
+        return ((info.viewportEndOffset - info.viewportStartOffset) / rowH()).coerceAtLeast(1f)
+    }
     ScrollThumbBox(
         modifier,
         progress = {
-            val span = total() - visible()
-            if (span <= 0.01f) 0f else (state.firstVisibleItemIndex / span).coerceIn(0f, 1f)
+            val span = totalRows() - visibleRows()
+            if (span <= 0.01f) 0f else {
+                val row = state.firstVisibleItemIndex / cols() + state.firstVisibleItemScrollOffset / rowH()
+                (row / span).coerceIn(0f, 1f)
+            }
         },
-        viewport = { _ -> if (total() == 0) 1f else (visible() / total()).coerceIn(0.02f, 1f) },
-        canScroll = { total() > visible() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
-        onSeek = { f -> scope.launch { state.scrollToItem((f * (total() - visible())).roundToInt().coerceAtLeast(0)) } },
+        viewport = { _ -> if (totalRows() == 0) 1f else (visibleRows() / totalRows()).coerceIn(0.02f, 1f) },
+        canScroll = { totalRows() > visibleRows() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
+        onSeek = { f ->
+            val t = (f * (totalRows() - visibleRows())).coerceAtLeast(0f)
+            val row = t.toInt()
+            val off = ((t - row) * rowH()).roundToInt()
+            scope.launch { state.scrollToItem(row * cols(), off) }
+        },
         content = content,
     )
 }

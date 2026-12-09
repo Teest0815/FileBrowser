@@ -176,7 +176,7 @@ fun PdfPagesScreen(state: AppState, file: File) {
             BackTopBar(if (selected.isEmpty()) "Seiten – ${file.name}" else "${selected.size} ausgewählt", { leave() }) {
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
-                    DropdownMenu(menu, { menu = false }) {
+                    AppMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("PDF anhängen …") }, { menu = false; picking = true })
                         DropdownMenuItem({ Text(if (selected.size == items.size) "Auswahl aufheben" else "Alle auswählen") }, {
                             menu = false

@@ -225,7 +225,7 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
             var open by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().background(FieldBg).clickable(enabled = !wd.readOnly) { open = true }, contentAlignment = Alignment.CenterStart) {
                 Text(value + "  ▾", style = style, maxLines = 1, modifier = Modifier.padding(horizontal = 2.dp))
-                DropdownMenu(open, { open = false }) {
+                AppMenu(open, { open = false }) {
                     wd.options.forEach { o -> DropdownMenuItem({ Text(o) }, { values[wd.key] = o; onEdit(); open = false }) }
                 }
             }
@@ -258,7 +258,7 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> 
                 var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 Box {
                     androidx.compose.material3.TextButton({ open = true }) { Text(FONT_NAMES[style.fonts[f] ?: 0] + " ▾") }
-                    DropdownMenu(open, { open = false }) {
+                    AppMenu(open, { open = false }) {
                         FONT_NAMES.forEachIndexed { i, n ->
                             DropdownMenuItem({ Text(n) }, { style.fonts[f] = i; style.touched = true; open = false })
                         }

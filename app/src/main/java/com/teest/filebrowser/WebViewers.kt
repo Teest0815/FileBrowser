@@ -309,7 +309,7 @@ fun EpubViewer(state: AppState, file: File) {
                 IconButton({ if (idx > 0) idx-- }, enabled = idx > 0) { Icon(Icons.AutoMirrored.Filled.NavigateBefore, "Zurück") }
                 Box {
                     TextButton({ menu = true }) { Text("${idx + 1} / ${b.chapters.size}") }
-                    DropdownMenu(menu, { menu = false }) {
+                    AppMenu(menu, { menu = false }) {
                         b.chapters.forEachIndexed { i, (name, _) ->
                             DropdownMenuItem({ Text(name) }, { idx = i; menu = false })
                         }

@@ -1,5 +1,7 @@
 package com.teest.filebrowser
 
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.foundation.border
 import android.content.Context
@@ -137,6 +139,31 @@ fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape, glass: Color, soli
         .border(0.6.dp, Color.White.copy(alpha = 0.24f), shape)
 }
 
+/** Dropdown menu in the app's look: frosted-glass fill and a light edge (plain surface when the glass setting is off). */
+@Composable
+fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val glass = LocalSettings.current?.glass != false
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    androidx.compose.material3.DropdownMenu(
+        expanded, onDismissRequest,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = if (glass) base.copy(alpha = 0.82f) else base,
+        border = if (glass) androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)) else null,
+        content = content,
+    )
+}
+
+/** "Weitere Optionen" row that unfolds the less common menu items in place, so the menu stays short. */
+@Composable
+fun MoreSection(content: @Composable () -> Unit) {
+    var more by remember { mutableStateOf(false) }
+    DropdownMenuItem(
+        { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
+        trailingIcon = { Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
+    )
+    androidx.compose.animation.AnimatedVisibility(more) { Column { content() } }
+}
+
 /** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */
 val LocalChromeless = androidx.compose.runtime.compositionLocalOf { false }
 
@@ -165,24 +192,26 @@ fun ViewerMenu(state: AppState, file: File, extra: @Composable (close: () -> Uni
     )
     Box {
         IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
-        DropdownMenu(open, { open = false }) {
+        AppMenu(open, { open = false }) {
             extra { open = false }
             DropdownMenuItem({ Text("Teilen") }, { open = false; shareFile(ctx, file) })
-            DropdownMenuItem({ Text("Konvertieren …") }, { open = false; state.sendToConvert(listOf(file)) })
-            DropdownMenuItem({ Text("Als ZIP packen") }, {
-                open = false
-                val z = zipSingle(file)
-                toast(ctx, if (z != null) "Erstellt: ${z.name}" else "ZIP erstellen fehlgeschlagen")
-                state.refresh()
-            })
-            DropdownMenuItem({ Text("Per WLAN senden …") }, { open = false; state.stack.add(Screen.Share(listOf(file), file.parentFile ?: state.dir)) })
-            DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { open = false; shortcut = true })
             DropdownMenuItem({ Text("Öffnen mit …") }, { open = false; openExternally(ctx, file) })
-            if (isPrintable(file)) DropdownMenuItem({ Text("Drucken …") }, {
-                open = false
-                if (kindOf(file) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, file) }
-            })
             DropdownMenuItem({ Text("Löschen") }, { open = false; del = true })
+            MoreSection {
+                DropdownMenuItem({ Text("Konvertieren …") }, { open = false; state.sendToConvert(listOf(file)) })
+                DropdownMenuItem({ Text("Als ZIP packen") }, {
+                    open = false
+                    val z = zipSingle(file)
+                    toast(ctx, if (z != null) "Erstellt: ${z.name}" else "ZIP erstellen fehlgeschlagen")
+                    state.refresh()
+                })
+                DropdownMenuItem({ Text("Per WLAN senden …") }, { open = false; state.stack.add(Screen.Share(listOf(file), file.parentFile ?: state.dir)) })
+                DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { open = false; shortcut = true })
+                if (isPrintable(file)) DropdownMenuItem({ Text("Drucken …") }, {
+                    open = false
+                    if (kindOf(file) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, file) }
+                })
+            }
         }
     }
 }
@@ -222,7 +251,7 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
             IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Löschen") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Alle auswählen") }, {
                         menu = false
                         all.forEach { if (it !in state.selected) state.selected.add(it) }
@@ -485,22 +514,11 @@ fun FileRow(
         Box(Modifier.size(if (compact) 40.dp else 48.dp)) {
             if (!selecting) Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     if (f.isFile) {
                         DropdownMenuItem({ Text("Öffnen mit …") }, { menu = false; openExternally(ctx, f) })
-                        if (f.ext == "apk" || f.ext in ARCHIVE_ALL_EXT)
-                            DropdownMenuItem({ Text("Als Archiv öffnen") }, { menu = false; state.stack.add(Screen.ArchiveView(f)) })
                         DropdownMenuItem({ Text("Teilen") }, { menu = false; shareFile(ctx, f) })
-                        DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
-                        if (isPrintable(f)) DropdownMenuItem({ Text("Drucken …") }, {
-                            menu = false
-                            if (kindOf(f) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, f) }
-                        })
                     }
-                    DropdownMenuItem({ Text("Per WLAN senden …") }, { menu = false; state.stack.add(Screen.Share(listOf(f), f.parentFile ?: state.dir)) })
-                    DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { menu = false; shortcutDialog = true })
-                    DropdownMenuItem({ Text(if (state.isPinned(f)) "Lösen" else "Anpinnen") },
-                        { menu = false; state.togglePin(f) })
                     DropdownMenuItem({ Text("Kopieren") }, {
                         menu = false; state.clip = listOf(f); state.clipMove = false
                         toast(ctx, "Kopiert – Ordner öffnen und einfügen")
@@ -511,7 +529,19 @@ fun FileRow(
                     })
                     DropdownMenuItem({ Text("Umbenennen") }, { menu = false; rename = true })
                     DropdownMenuItem({ Text("Löschen") }, { menu = false; delete = true })
-                    DropdownMenuItem({ Text("Details") }, { menu = false; details = true })
+                    MoreSection {
+                        if (f.isFile && (f.ext == "apk" || f.ext in ARCHIVE_ALL_EXT))
+                            DropdownMenuItem({ Text("Als Archiv öffnen") }, { menu = false; state.stack.add(Screen.ArchiveView(f)) })
+                        if (f.isFile) DropdownMenuItem({ Text("Konvertieren …") }, { menu = false; state.sendToConvert(listOf(f)) })
+                        if (f.isFile && isPrintable(f)) DropdownMenuItem({ Text("Drucken …") }, {
+                            menu = false
+                            if (kindOf(f) == Kind.Image) imgPrint = true else printScope.launch { printAnyFile(ctx, f) }
+                        })
+                        DropdownMenuItem({ Text("Per WLAN senden …") }, { menu = false; state.stack.add(Screen.Share(listOf(f), f.parentFile ?: state.dir)) })
+                        DropdownMenuItem({ Text("Verknüpfung auf Startseite") }, { menu = false; shortcutDialog = true })
+                        DropdownMenuItem({ Text(if (state.isPinned(f)) "Lösen" else "Anpinnen") }, { menu = false; state.togglePin(f) })
+                        DropdownMenuItem({ Text("Details") }, { menu = false; details = true })
+                    }
                 }
             }
         }
