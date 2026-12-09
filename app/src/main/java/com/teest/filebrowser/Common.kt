@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.surfaceColorAtElevation
@@ -117,10 +118,12 @@ fun BackTopBar(
     actions: @Composable () -> Unit = {},
 ) {
     if (LocalChromeless.current) return
+    // on a page with its own colour (PDF) the menu follows that colour: light page = light menu
+    val menuLight: Boolean? = if (containerColor == MaterialTheme.colorScheme.background) null else containerColor.luminance() > 0.5f
     TopAppBar(
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-        actions = { actions() },
+        actions = { androidx.compose.runtime.CompositionLocalProvider(LocalMenuLight provides menuLight) { actions() } },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = containerColor,
             titleContentColor = contentColor,
@@ -128,17 +131,6 @@ fun BackTopBar(
             actionIconContentColor = contentColor,
         ),
     )
-}
-
-/** "Weitere Optionen" row that unfolds the less common menu items in place, so the menu stays short. */
-@Composable
-fun MoreSection(content: @Composable () -> Unit) {
-    var more by remember { mutableStateOf(false) }
-    DropdownMenuItem(
-        { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
-        trailingIcon = { Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
-    )
-    if (more) Column { content() }
 }
 
 /** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */

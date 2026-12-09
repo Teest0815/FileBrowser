@@ -212,8 +212,9 @@ open class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             FileBrowserTheme(dark, settings.style, settings.accent) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides settings) {
+                val backdrop = rememberGlassBackdrop()
+                Surface(Modifier.fillMaxSize().glassSource(backdrop), color = MaterialTheme.colorScheme.background) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides settings, LocalGlassBackdrop provides backdrop) {
                         Root(settings, incoming) { incoming = null }
                     }
                 }
