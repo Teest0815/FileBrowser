@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.height
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +89,7 @@ fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, 
             }
         },
         text = {
-            Column(Modifier.heightIn(max = 420.dp)) {
+            Column(Modifier.fillMaxWidth().height(380.dp)) {
                 if (tab == 0) {
                     if (bookmarks.isEmpty()) Text("Noch keine Lesezeichen. Im Menü „Lesezeichen setzen“ wählen, um die aktuelle Seite zu merken.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

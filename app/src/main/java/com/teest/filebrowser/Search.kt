@@ -183,6 +183,8 @@ fun ScrollThumbBox(
     val prog by rememberUpdatedState(progress)
     val vp by rememberUpdatedState(viewport)
     val visible = shown || dragging
+    LaunchedEffect(dragging) { ThumbDrag.active = dragging }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ThumbDrag.active = false } }
     val visibleNow by rememberUpdatedState(visible)
     LaunchedEffect(Unit) {
         var last = prog(); var lastT = System.nanoTime()
@@ -275,6 +277,30 @@ fun LazyScrollThumb(
             scope.launch { state.scrollToItem((startIndex() + f * span).roundToInt().coerceAtLeast(0)) }
         },
         active = active,
+        content = content,
+    )
+}
+
+/** True while a scroll bar is being dragged: lists switch their item animations off so they really scroll. */
+object ThumbDrag { var active by androidx.compose.runtime.mutableStateOf(false) }
+
+@Composable
+fun GridScrollThumb(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState, modifier: Modifier = Modifier.fillMaxSize(),
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    fun total() = state.layoutInfo.totalItemsCount
+    fun visible() = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1).toFloat()
+    ScrollThumbBox(
+        modifier,
+        progress = {
+            val span = total() - visible()
+            if (span <= 0.01f) 0f else (state.firstVisibleItemIndex / span).coerceIn(0f, 1f)
+        },
+        viewport = { _ -> if (total() == 0) 1f else (visible() / total()).coerceIn(0.02f, 1f) },
+        canScroll = { total() > visible() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
+        onSeek = { f -> scope.launch { state.scrollToItem((f * (total() - visible())).roundToInt().coerceAtLeast(0)) } },
         content = content,
     )
 }

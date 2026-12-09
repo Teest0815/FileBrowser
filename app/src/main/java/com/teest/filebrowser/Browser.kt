@@ -357,7 +357,9 @@ private fun SwipeRow(f: File, state: AppState, content: @Composable () -> Unit) 
 private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
     val ctx = LocalContext.current
     val pane = state.panes[idx]
-    val listing = remember(d) { mutableStateOf<List<File>?>(null) }
+    val cacheKey = d.path + "|" + state.sort + state.sortDesc + state.showHidden
+    val listing = remember(d) { mutableStateOf<List<File>?>(state.dirCache[cacheKey]) }
+    var animate by remember(d) { mutableStateOf(false) }
     // the folder opens immediately; entries show up as soon as they are read (names first, final sort after)
     LaunchedEffect(d, state.version, state.showHidden, state.sort, state.sortDesc) {
         val all = withContext(Dispatchers.IO) {
@@ -365,7 +367,13 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
         }
         repeat(2) { androidx.compose.runtime.withFrameNanos { } } // let the slide start before the list is composed
         if (listing.value == null) listing.value = withContext(Dispatchers.Default) { all.sortedBy { it.name.lowercase() } }
-        listing.value = withContext(Dispatchers.Default) { sortFiles(all, state.sort, state.sortDesc) }
+        val sorted = withContext(Dispatchers.Default) { sortFiles(all, state.sort, state.sortDesc) }
+        listing.value = sorted
+        state.dirCache[cacheKey] = sorted
+        if (state.dirCache.size > 60) state.dirCache.keys.firstOrNull { it != cacheKey }?.let { state.dirCache.remove(it) }
+        // item animations only start once the list has settled, so opening a folder never plays a re-sort animation
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        animate = true
     }
     val all = listing.value
     val filtering = pane.filterOpen && (pane.filterQuery.isNotBlank() || pane.filterType != FileFilter.All)
@@ -390,16 +398,26 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
             shown.isEmpty() -> Text(
                 if (filtering) "Keine Treffer" else "Dieser Ordner ist leer", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            mode == 2 -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 96.dp),
-            ) {
-                gridItems(shown, key = { it.path }) { f ->
-                    FileTile(f, state, { if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown) }, Modifier.animateItem())
+            mode == 2 -> {
+                val gs = state.gridState("grid$idx:" + d.path)
+                val anim = animate && !gs.isScrollInProgress && !ThumbDrag.active
+                GridScrollThumb(gs) {
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), state = gs,
+                        contentPadding = PaddingValues(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
+                    ) {
+                        gridItems(shown, key = { it.path }) { f ->
+                            FileTile(f, state, { if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown) },
+                                if (anim) Modifier.animateItem() else Modifier)
+                        }
+                    }
                 }
             }
-            else -> ThumbLazyColumn(
-                Modifier.fillMaxSize(), state = state.listState("dir$idx:" + d.path),
+            else -> {
+              val ls = state.listState("dir$idx:" + d.path)
+              val anim = animate && !ls.isScrollInProgress && !ThumbDrag.active
+              ThumbLazyColumn(
+                Modifier.fillMaxSize(), state = ls,
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
                 items(shown, key = { it.path }) { f ->
@@ -408,8 +426,9 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                             if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown)
                         })
                     }
-                    Box(Modifier.animateItem()) { if (state.settings.swipeActions) SwipeRow(f, state, row) else row() }
+                    Box(if (anim) Modifier.animateItem() else Modifier) { if (state.settings.swipeActions) SwipeRow(f, state, row) else row() }
                 }
+              }
             }
         }
         if (all == null) AppLinearProgress(Modifier.fillMaxWidth().align(Alignment.TopCenter))

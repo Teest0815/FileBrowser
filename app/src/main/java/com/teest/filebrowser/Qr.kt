@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import androidx.compose.ui.graphics.Color
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -47,7 +48,9 @@ fun scanQr(src: Bitmap): String? = try {
 fun QrChip(text: String, modifier: Modifier = Modifier, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val isUrl = text.startsWith("http://") || text.startsWith("https://")
-    Surface(modifier.padding(16.dp), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
+    val sv = MaterialTheme.colorScheme.surfaceVariant
+    Surface(modifier.padding(16.dp).glass(RoundedCornerShape(18.dp), sv.copy(alpha = 0.78f), sv),
+        shape = RoundedCornerShape(18.dp), color = Color.Transparent, shadowElevation = 6.dp) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text("QR-Code erkannt", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(text, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

@@ -112,6 +112,10 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     // scroll positions survive leaving a list (e.g. opening a file) and coming back
     private val listStates = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
     fun listState(key: String) = listStates.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
+    private val gridStates = HashMap<String, androidx.compose.foundation.lazy.grid.LazyGridState>()
+    fun gridState(key: String) = gridStates.getOrPut(key) { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    /** last finished listing per folder (and sort), so re-entering a folder shows the same order at once - no re-sort animation */
+    val dirCache = HashMap<String, List<File>>()
     var shortcutOpen by mutableStateOf(false)
     var tab by mutableIntStateOf(0)
     // two browser panes (swipe between them); `dir` always refers to the active pane

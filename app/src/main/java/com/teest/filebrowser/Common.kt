@@ -1,5 +1,7 @@
 package com.teest.filebrowser
 
+import androidx.compose.material3.surfaceColorAtElevation
+import androidx.compose.foundation.border
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -124,6 +126,15 @@ fun BackTopBar(
             actionIconContentColor = contentColor,
         ),
     )
+}
+
+/** Frosted-glass look: translucent fill, light top gradient and a thin bright edge. With the setting off it is a plain [solid] fill. */
+@Composable
+fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape, glass: Color, solid: Color): Modifier {
+    if (LocalSettings.current?.glass == false) return this.background(solid, shape)
+    return this.background(glass, shape)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)), shape)
+        .border(0.6.dp, Color.White.copy(alpha = 0.24f), shape)
 }
 
 /** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */
@@ -271,7 +282,9 @@ fun PasteBar(state: AppState, target: File) {
         enter = slideInVertically(tween(260)) { it } + fadeIn(),
         exit = slideOutVertically(tween(200)) { it } + fadeOut(),
     ) {
-        Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
+        val surf = MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp)
+        Surface(Modifier.glass(androidx.compose.ui.graphics.RectangleShape, surf.copy(alpha = 0.74f), surf),
+            color = Color.Transparent, shadowElevation = 8.dp) {
             Row(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

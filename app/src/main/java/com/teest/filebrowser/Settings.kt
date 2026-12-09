@@ -89,6 +89,10 @@ class SettingsStore(ctx: Context) {
         private set
     fun chooseSwipe(v: Boolean) { swipeActions = v; prefs.edit().putBoolean("swipe", v).apply() }
 
+    var glass by mutableStateOf(prefs.getBoolean("glass", true))
+        private set
+    fun chooseGlass(v: Boolean) { glass = v; prefs.edit().putBoolean("glass", v).apply() }
+
     var folderSizes by mutableStateOf(prefs.getBoolean("folderSizes", true))
         private set
     fun chooseFolderSizes(v: Boolean) { folderSizes = v; prefs.edit().putBoolean("folderSizes", v).apply() }
@@ -322,6 +326,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                         androidx.compose.material3.FilterChip(settings.listMode == i, { settings.chooseListMode(i) }, { Text(n) })
                     }
                 }
+                SwitchRow("Milchglas-Effekt", "Halbtransparente Leisten und Schalter mit hellem Rand", settings.glass) { settings.chooseGlass(it) }
                 SwitchRow("Ordnergröße anzeigen", "Wird im Hintergrund berechnet", settings.folderSizes) { settings.chooseFolderSizes(it) }
                 SwitchRow("Wischgesten in der Liste", "Nach rechts auswählen, nach links teilen. Verhindert das Wischen zwischen den zwei Ordner-Seiten auf einer Zeile.", settings.swipeActions) { settings.chooseSwipe(it) }
                 Row(Modifier.fillMaxWidth().clickable { state.showHidden = !state.showHidden }

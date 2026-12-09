@@ -372,9 +372,10 @@ fun PdfViewer(state: AppState, file: File) {
                 )
                 if (pageCount > 1) {
                     Surface(
-                        Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                        Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                            .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f)),
                         shape = RoundedCornerShape(50),
-                        color = fg.copy(alpha = 0.14f),
+                        color = Color.Transparent,
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (pager.currentPage in bookmarks) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, null,
@@ -597,9 +598,10 @@ private fun PdfPageContent(
     ) {
         if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
         val nightMode = LocalPdfNight.current
-        paint.colorFilter = if (nightMode) android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) else null
         Canvas(Modifier.fillMaxSize()) {
+            // set inside the draw block (and read from the composable's value) so toggling night mode redraws at once
+            paint.colorFilter = if (nightMode) android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) else null
             val s = fit * scale
             val left = w / 2f + offX - pw * s / 2f
             val top = h / 2f + offY - ph * s / 2f
