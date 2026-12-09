@@ -170,8 +170,10 @@ fun ScrollThumbBox(
     canScroll: () -> Boolean,
     onSeek: (Float) -> Unit,
     active: () -> Boolean = { true },
+    onSeekEnd: () -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val thumbColor = LocalThumbColor.current ?: MaterialTheme.colorScheme.primary
     var boxH by remember { mutableStateOf(0f) }
     var shown by remember { mutableStateOf(false) }
     var fast by remember { mutableStateOf(false) }
@@ -217,6 +219,7 @@ fun ScrollThumbBox(
                     ev.changes.forEach { if (it.pressed) at(it.position.y); it.consume() }
                 } while (ev.changes.any { it.pressed })
                 dragging = false
+                onSeekEnd()
             }
         },
     ) {
@@ -229,7 +232,7 @@ fun ScrollThumbBox(
                     .offset { IntOffset(-4.dp.roundToPx(), (padPx + prog().coerceIn(0f, 1f) * (track - th)).roundToInt()) }
                     .width(width).height(with(androidx.compose.ui.platform.LocalDensity.current) { th.toDp() })
                     .alpha(alpha)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
+                    .background(thumbColor.copy(alpha = if (dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
             )
         }
     }
@@ -284,6 +287,9 @@ fun LazyScrollThumb(
     )
 }
 
+/** Colour of the scroll bar; null = the accent colour. The PDF viewer sets it when the accent would vanish on the page. */
+val LocalThumbColor = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+
 /** True while a scroll bar is being dragged: lists switch their item animations off so they really scroll. */
 object ThumbDrag { var active by androidx.compose.runtime.mutableStateOf(false) }
 
@@ -334,7 +340,13 @@ fun PagerScrollThumb(state: PagerState, modifier: Modifier = Modifier.fillMaxSiz
         progress = { if (state.pageCount <= 1) 0f else ((state.currentPage + state.currentPageOffsetFraction) / (state.pageCount - 1)).coerceIn(0f, 1f) },
         viewport = { _ -> 0f },
         canScroll = { state.pageCount > 1 },
-        onSeek = { f -> scope.launch { state.scrollToPage((f * (state.pageCount - 1)).roundToInt()) } },
+        onSeek = { f ->
+            // continuous: the page position between two pages follows the finger, so dragging scrolls smoothly
+            val t = f * (state.pageCount - 1)
+            val p = t.roundToInt().coerceIn(0, state.pageCount - 1)
+            scope.launch { state.scrollToPage(p, (t - p).coerceIn(-0.5f, 0.5f)) }
+        },
+        onSeekEnd = { scope.launch { state.animateScrollToPage(state.currentPage) } },
         content = content,
     )
 }

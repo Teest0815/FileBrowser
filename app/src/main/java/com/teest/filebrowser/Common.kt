@@ -130,29 +130,6 @@ fun BackTopBar(
     )
 }
 
-/** Frosted-glass look: translucent fill, light top gradient and a thin bright edge. With the setting off it is a plain [solid] fill. */
-@Composable
-fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape, glass: Color, solid: Color): Modifier {
-    if (LocalSettings.current?.glass == false) return this.background(solid, shape)
-    return this.background(glass, shape)
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)), shape)
-        .border(0.6.dp, Color.White.copy(alpha = 0.24f), shape)
-}
-
-/** Dropdown menu in the app's look: frosted-glass fill and a light edge (plain surface when the glass setting is off). */
-@Composable
-fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val glass = LocalSettings.current?.glass != false
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    androidx.compose.material3.DropdownMenu(
-        expanded, onDismissRequest,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = if (glass) base.copy(alpha = 0.82f) else base,
-        border = if (glass) androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f)) else null,
-        content = content,
-    )
-}
-
 /** "Weitere Optionen" row that unfolds the less common menu items in place, so the menu stays short. */
 @Composable
 fun MoreSection(content: @Composable () -> Unit) {
@@ -161,7 +138,7 @@ fun MoreSection(content: @Composable () -> Unit) {
         { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
         trailingIcon = { Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
     )
-    androidx.compose.animation.AnimatedVisibility(more) { Column { content() } }
+    if (more) Column { content() }
 }
 
 /** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */
