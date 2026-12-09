@@ -1,5 +1,8 @@
 package com.teest.filebrowser
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,13 +96,14 @@ private fun Modifier.backdropBlur(shape: Shape): Modifier {
 }
 
 /**
- * Frosted glass: blurred backdrop (Android 12+), tinted with [glass], a light top gradient and a thin bright edge.
- * Without blur support it is just the translucent tint. Setting off = plain [solid].
+ * Frosted glass for small always-visible surfaces: translucent tint, a light top gradient and a thin bright edge.
+ * Setting off = plain [solid]. (Menus additionally blur what is behind them, see [AppMenu].)
  */
 @Composable
 fun Modifier.glass(shape: Shape, glass: Color, solid: Color): Modifier {
     if (LocalSettings.current?.glass == false) return this.background(solid, shape)
-    return this.backdropBlur(shape).background(glass, shape)
+    // no backdrop blur here on purpose: recording the page behind every frame makes zooming and scrolling lag
+    return this.background(glass, shape)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)), shape)
         .border(0.6.dp, Color.White.copy(alpha = 0.24f), shape)
 }
@@ -132,9 +136,27 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
         false -> cs.copy(surfaceContainer = Color(0xFF2A2A2E), onSurface = Color(0xFFE6E6EA), onSurfaceVariant = Color(0xFFC4C6D0))
     }
     val shape = RoundedCornerShape(14.dp)
+    // the popup stays composed while its own fade/scale-out plays; the menu keeps its top edge and scrolls instead of sliding up
+    var alive by remember { mutableStateOf(false) }
+    val prog = remember { androidx.compose.animation.core.Animatable(0f) }
+    var topY by remember { mutableStateOf<Float?>(null) }
+    androidx.compose.runtime.LaunchedEffect(expanded) {
+        if (expanded) { topY = null; alive = true; prog.animateTo(1f, tween(240)) }
+        else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
+    }
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val screenH = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels
+    var mod: Modifier = Modifier.graphicsLayer {
+        alpha = prog.value
+        val s = 0.9f + 0.1f * prog.value
+        scaleX = s; scaleY = s
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)
+    }
+    topY?.let { y -> mod = mod.heightIn(max = with(dens) { (screenH - y - 16.dp.toPx()).coerceAtLeast(160.dp.toPx()).toDp() }) }
+    mod = mod.onGloballyPositioned { if (topY == null) topY = it.positionOnScreen().y }.glassMenu(shape, scheme.surfaceContainer)
     DropdownMenu(
-        expanded, onDismissRequest,
-        modifier = Modifier.glassMenu(shape, scheme.surfaceContainer),
+        alive, onDismissRequest,
+        modifier = mod,
         shape = shape, containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp, border = null,
     ) {
         MaterialTheme(colorScheme = scheme) { Column { content() } }
@@ -152,6 +174,6 @@ fun MoreSection(content: @Composable () -> Unit) {
     AnimatedVisibility(
         more,
         enter = fadeIn(tween(240)) + slideInVertically(tween(240)) { -it / 5 },
-        exit = fadeOut(tween(100)),
+        exit = fadeOut(tween(170)) + androidx.compose.animation.slideOutVertically(tween(170)) { -it / 5 },
     ) { Column { content() } }
 }

@@ -242,9 +242,19 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> 
         horizontalAlignment = Alignment.End,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
-        if (dirty || style.touched) androidx.compose.material3.Button(onSave) {
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
-            Text("Speichern", Modifier.padding(start = 6.dp))
+        if (dirty || style.touched) {
+            val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+            androidx.compose.material3.Surface(
+                onSave, Modifier.glass(shape, accent.copy(alpha = 0.62f), accent),
+                shape = shape, color = androidx.compose.ui.graphics.Color.Transparent,
+                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary, shadowElevation = 4.dp,
+            ) {
+                androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
+                    Text("Speichern", Modifier.padding(start = 6.dp))
+                }
+            }
         }
         if (f != null) androidx.compose.material3.Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),

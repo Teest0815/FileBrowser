@@ -264,7 +264,6 @@ fun PdfViewer(state: AppState, file: File) {
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 
     var night by remember { mutableStateOf(state.settings.pdfNight) }
-    val backdrop = rememberGlassBackdrop()
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
@@ -356,7 +355,7 @@ fun PdfViewer(state: AppState, file: File) {
                     (if (bg.luminance() > 0.5f) Color(0xFF263238) else Color(0xFFEEEEEE)) else accent
                 androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalPdfNight provides night, LocalThumbColor provides thumbColor) {
                 PagerScrollThumb(pager) {
-                VerticalPager(pager, Modifier.fillMaxSize().glassSource(backdrop), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
+                VerticalPager(pager, Modifier.fillMaxSize(), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
                           hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true },
@@ -376,9 +375,9 @@ fun PdfViewer(state: AppState, file: File) {
                     onPrev = { goHit(hitIdx - 1) }, onNext = { goHit(hitIdx + 1) }, onClose = { closeSearch() },
                 )
                 if (pageCount > 1) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
                     Surface(
-                        Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        // while editing, the edit bar sits at the bottom, so the page number moves to the top
+                        Modifier.align(if (editMode) Alignment.TopCenter else Alignment.BottomCenter).padding(16.dp)
                             .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f)),
                         shape = RoundedCornerShape(50),
                         color = Color.Transparent,
@@ -388,7 +387,6 @@ fun PdfViewer(state: AppState, file: File) {
                                 Modifier.size(16.dp).padding(end = 4.dp), tint = fg)
                             Text("${pager.currentPage + 1} / $pageCount", color = fg, style = MaterialTheme.typography.labelLarge)
                         }
-                    }
                     }
                 }
             }
@@ -481,6 +479,10 @@ private fun PdfPageContent(
         val b = base
         if (b != null && isCurrent) onBg(withContext(Dispatchers.Default) { edgeColor(b) })
     }
+
+    // the invisible text layer is rebuilt at the new size only when the zoom has settled; while pinching it is scaled cheaply
+    var ovScale by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(scale) { delay(160); ovScale = scale }
 
     fun applyTransform(zoom: Float, pan: Offset, centroid: Offset) {
         val old = scale
@@ -605,10 +607,11 @@ private fun PdfPageContent(
     ) {
         if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
         val nightMode = LocalPdfNight.current
+        val nightFilter = remember { android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) }
         Canvas(Modifier.fillMaxSize()) {
             // set inside the draw block (and read from the composable's value) so toggling night mode redraws at once
-            paint.colorFilter = if (nightMode) android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
-                -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) else null
+            paint.colorFilter = if (nightMode) nightFilter else null
             val s = fit * scale
             val left = w / 2f + offX - pw * s / 2f
             val top = h / 2f + offY - ph * s / 2f
@@ -633,7 +636,8 @@ private fun PdfPageContent(
             PlacedTextOverlay(
                 textLines,
                 { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
-                pw * fit * scale, ph * fit * scale,
+                pw * fit * ovScale, ph * fit * ovScale,
+                { scale / ovScale },
             )
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }

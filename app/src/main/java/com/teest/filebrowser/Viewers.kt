@@ -1,5 +1,7 @@
 package com.teest.filebrowser
 
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -299,12 +301,16 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                 contentDescription = file.name, contentScale = ContentScale.Fit, modifier = mod,
             )
         }
+        // the text layer is rebuilt at the new size only when the zoom has settled (scaled cheaply meanwhile)
+        var ovScale by remember { mutableFloatStateOf(scale) }
+        LaunchedEffect(scale) { delay(160); ovScale = scale }
         val dd = d
         // only while the picture is upright; a rotated picture would need rotated text
         if (textLines.isNotEmpty() && dd != null && quarterTurns % 4 == 0 && angle == 0f) {
             val iw = dd.first.toFloat(); val ih = dd.second.toFloat()
             val sc = minOf(w / iw, h / ih) * scale
-            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc)
+            val ovSc = minOf(w / iw, h / ih) * ovScale
+            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * ovSc, ih * ovSc, { sc / ovSc })
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
     }

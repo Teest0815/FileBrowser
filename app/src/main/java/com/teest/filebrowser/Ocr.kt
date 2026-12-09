@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,10 +124,11 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
  * (A scaling graphicsLayer would move the system's selection handles to wrong places, so the size is really changed.)
  */
 @Composable
-fun PlacedTextOverlay(lines: List<TextLine>, left: () -> Float, top: () -> Float, wPx: Float, hPx: Float) {
+fun PlacedTextOverlay(lines: List<TextLine>, left: () -> Float, top: () -> Float, wPx: Float, hPx: Float, extraScale: () -> Float = { 1f }) {
     if (lines.isEmpty() || wPx <= 0f || hPx <= 0f) return
     val d = LocalDensity.current
-    Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(left().toInt(), top().toInt()) }.size(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
+    Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(left().toInt(), top().toInt()) }
+        .graphicsLayer { val k = extraScale(); scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }.size(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
         TextOverlay(lines, wPx, hPx)
     }
 }
