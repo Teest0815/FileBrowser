@@ -71,6 +71,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.CheckCircle
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -192,6 +195,8 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                                 androidx.compose.material3.HorizontalDivider()
                                 DropdownMenuItem({ Text("Umgekehrte Reihenfolge" + if (state.sortDesc) "  ✓" else "") },
                                     { state.sortDesc = !state.sortDesc; sortMenu = false })
+                                DropdownMenuItem({ Text("Ansicht: " + listOf("Liste", "Kompakt", "Raster")[state.settings.listMode]) },
+                                    { state.settings.chooseListMode((state.settings.listMode + 1) % 3); sortMenu = false })
                             }
                         }
                     }
@@ -321,6 +326,32 @@ private fun PaneContent(state: AppState, recents: RecentStore, idx: Int) {
     }
 }
 
+/** Swipe right = select, swipe left = share (files) / pin (folders). The row always snaps back. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeRow(f: File, state: AppState, content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val box = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> if (f in state.selected) state.selected.remove(f) else state.selected.add(f)
+            androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> if (f.isFile) shareFile(ctx, f) else state.togglePin(f)
+            else -> {}
+        }
+        false
+    })
+    androidx.compose.material3.SwipeToDismissBox(
+        box, enableDismissFromEndToStart = state.selected.isEmpty(),
+        backgroundContent = {
+            val right = box.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 24.dp),
+                contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd) {
+                Icon(if (right) Icons.Filled.CheckCircle else if (f.isFile) Icons.Filled.Share else Icons.Filled.PushPin, null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        },
+    ) { Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() } }
+}
+
 @Composable
 private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
     val ctx = LocalContext.current
@@ -341,20 +372,42 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
         if (all == null) null else if (filtering) applyFilter(all, pane.filterQuery, pane.filterType) else all
     }
     if (d == pane.dir) LaunchedEffect(shown) { pane.visible = shown.orEmpty() }
+    // folder sizes: measured one after another in the background; shown in the rows as soon as they are known
+    val showSizes = state.settings.folderSizes
+    LaunchedEffect(shown, showSizes, state.version) {
+        if (!showSizes) return@LaunchedEffect
+        for (f in shown.orEmpty()) {
+            if (!f.isDirectory) continue
+            if (FolderInfo.map[f.path]?.ver == state.version) continue
+            FolderInfo.map[f.path] = measureFolder(f, state.version)
+        }
+    }
+    val mode = state.settings.listMode
     Box(Modifier.fillMaxSize()) {
         when {
             shown == null -> {}
             shown.isEmpty() -> Text(
                 if (filtering) "Keine Treffer" else "Dieser Ordner ist leer", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            mode == 2 -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                androidx.compose.foundation.lazy.grid.GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 96.dp),
+            ) {
+                items(shown, key = { it.path }) { f ->
+                    FileTile(f, state, { if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown) }, Modifier.animateItem())
+                }
+            }
             else -> ThumbLazyColumn(
                 Modifier.fillMaxSize(), state = state.listState("dir$idx:" + d.path),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
                 items(shown, key = { it.path }) { f ->
-                    FileRow(f, state, draggable = true, onClick = {
-                        if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown)
-                    })
+                    val row: @Composable () -> Unit = {
+                        FileRow(f, state, draggable = true, onClick = {
+                            if (f.isDirectory) pane.dir = f else openFile(ctx, state, recents, f, shown)
+                        })
+                    }
+                    Box(Modifier.animateItem()) { if (state.settings.swipeActions) SwipeRow(f, state, row) else row() }
                 }
             }
         }

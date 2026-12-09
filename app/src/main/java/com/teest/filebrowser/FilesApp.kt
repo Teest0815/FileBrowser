@@ -17,6 +17,7 @@ class FilesApp : Application(), ImageLoaderFactory {
             add(AudioCoverFetcher.Factory())
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.2).build() }
         .crossfade(false)
         .diskCache(null) // thumbnails of local files do not need a disk cache
         .build()

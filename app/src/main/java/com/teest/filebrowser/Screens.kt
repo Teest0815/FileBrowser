@@ -113,78 +113,90 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         MainTopBar("Files", onMenu) {
             IconButton({ state.stack.add(Screen.Search(state.volumes[0].root)) }) { Icon(Icons.Filled.Search, "Suchen") }
         }
-        val pinnedCount = state.pins.count { it.exists() }
-        val recentIdx = state.volumes.size + (if (pinnedCount > 0) 1 + pinnedCount else 0) + 4
+        val keys = listOf("pins", "cats", "quick", "recent")
+        val order = state.settings.homeOrder.split(',').filter { it in keys }.let { o -> o + keys.filter { it !in o } }
+        val hidden = state.settings.homeHidden.split(',').toSet()
         ThumbLazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp),
-            active = { (state.homeList.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= recentIdx },
-            startIndex = { recentIdx }) {
+            active = { state.homeList.canScrollBackward && state.homeList.firstVisibleItemIndex > 0 }) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
                 Appear("vol:${v.root.path}", 0, Modifier) {
                     StorageCard(v) { state.dir = v.root; state.tab = 1 }
                 }
             }
-            val pinned = state.pins.filter { it.exists() }
-            if (pinned.isNotEmpty()) {
-                item { SectionTitle("Angepinnt") }
-                items(pinned, key = { "pin:" + it.path }) { f ->
-                    FileRow(f, state, modifier = Modifier, onClick = {
-                        if (f.isDirectory) { state.dir = f; state.tab = 1 }
-                        else openFile(ctx, state, recents, f, listOf(f))
-                    })
-                }
-            }
-            item { SectionTitle("Kategorien") }
-            item {
-                Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Category.entries.chunked(3).forEachIndexed { rowIdx, row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEachIndexed { colIdx, c ->
-                                Appear("cat:${c.name}", 100 + rowIdx * 90 + colIdx * 45, Modifier.weight(1f)) {
-                                    Card(
-                                        Modifier.fillMaxWidth().clickable { state.stack.add(Screen.CategoryList(c)) },
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    ) {
-                                        Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                                                .background(typeColor(c.color).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-                                                Icon(c.icon, null, tint = typeColor(c.color))
+            order.filter { it !in hidden }.forEach { key ->
+                when (key) {
+                    "pins" -> {
+                        val pinned = state.pins.filter { it.exists() }
+                        if (pinned.isNotEmpty()) {
+                            item(key = "h:pins") { SectionTitle("Angepinnt") }
+                            items(pinned, key = { "pin:" + it.path }) { f ->
+                                FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                                    if (f.isDirectory) { state.dir = f; state.tab = 1 }
+                                    else openFile(ctx, state, recents, f, listOf(f))
+                                })
+                            }
+                        }
+                    }
+                    "cats" -> {
+                        item(key = "h:cats") { SectionTitle("Kategorien") }
+                        item(key = "cats") {
+                            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Category.entries.chunked(3).forEachIndexed { rowIdx, row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        row.forEachIndexed { colIdx, c ->
+                                            Appear("cat:${c.name}", 100 + rowIdx * 90 + colIdx * 45, Modifier.weight(1f)) {
+                                                Card(
+                                                    Modifier.fillMaxWidth().clickable { state.stack.add(Screen.CategoryList(c)) },
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                ) {
+                                                    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                                            .background(typeColor(c.color).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                                                            Icon(c.icon, null, tint = typeColor(c.color))
+                                                        }
+                                                        Spacer(Modifier.height(8.dp))
+                                                        Text(c.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                                    }
+                                                }
                                             }
-                                            Spacer(Modifier.height(8.dp))
-                                            Text(c.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                         }
+                                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
                             }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                }
-            }
-            item { SectionTitle("Schnellzugriff") }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Download" to Icons.Filled.Download, "DCIM" to Icons.Filled.PhotoCamera,
-                        "Documents" to Icons.Filled.Description).forEach { (name, icon) ->
-                        AssistChip(
-                            onClick = { state.dir = File(storageRoot, name); state.tab = 1 },
-                            label = { Text(name) },
-                            leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-                        )
+                    "quick" -> {
+                        item(key = "h:quick") { SectionTitle("Schnellzugriff") }
+                        item(key = "quick") {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Download" to Icons.Filled.Download, "DCIM" to Icons.Filled.PhotoCamera,
+                                    "Documents" to Icons.Filled.Description).forEach { (name, icon) ->
+                                    AssistChip(
+                                        onClick = { state.dir = File(storageRoot, name); state.tab = 1 },
+                                        label = { Text(name) },
+                                        leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            }
-            item { SectionTitle("Zuletzt geöffnet") }
-            if (recent.isEmpty()) {
-                item {
-                    Text("Noch keine Dateien geöffnet", Modifier.padding(horizontal = 20.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                items(recent, key = { "recent:" + it.path }) { f ->
-                    FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier)
+                    "recent" -> {
+                        item(key = "h:recent") { SectionTitle("Zuletzt geöffnet") }
+                        if (recent.isEmpty()) {
+                            item(key = "recent:none") {
+                                Text("Noch keine Dateien geöffnet", Modifier.padding(horizontal = 20.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            items(recent, key = { "recent:" + it.path }) { f ->
+                                FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier.animateItem())
+                            }
+                        }
+                    }
                 }
             }
         }

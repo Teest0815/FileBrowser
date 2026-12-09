@@ -459,7 +459,20 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         AnimatedContent(
             targetState = dest,
             transitionSpec = {
+                val isViewer = { d: Dest -> d.screen.let { it is Screen.ImageView || it is Screen.TextView || it is Screen.PdfView ||
+                    it is Screen.PdfPages || it is Screen.MediaView || it is Screen.ArchiveView || it is Screen.DocView ||
+                    it is Screen.EpubView || it is Screen.MailView || it is Screen.WebFileView || it is Screen.StlView } }
+                val ease = androidx.compose.animation.core.FastOutSlowInEasing
                 when {
+                    // a file opens: the viewer grows out of the list and fades in
+                    targetState.depth > initialState.depth && isViewer(targetState) ->
+                        (fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(300, easing = ease), initialScale = 0.9f)) togetherWith
+                            fadeOut(tween(200))
+                    // and back: the viewer shrinks away over the list
+                    targetState.depth < initialState.depth && isViewer(initialState) ->
+                        (fadeIn(tween(220)) togetherWith
+                            (fadeOut(tween(220)) + androidx.compose.animation.scaleOut(tween(260, easing = ease), targetScale = 0.92f)))
+                            .also { it.targetContentZIndex = -1f }
                     targetState.depth > initialState.depth ->
                         (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(220))) togetherWith
                             (slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(150)))

@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +73,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -294,6 +296,30 @@ fun PasteBar(state: AppState, target: File) {
     }
 }
 
+class FolderStat(val size: Long, val items: Int, val partial: Boolean, val ver: Int)
+
+/** Folder sizes are measured in the background and kept here, so the rows can show them as soon as they are known. */
+object FolderInfo { val map = androidx.compose.runtime.mutableStateMapOf<String, FolderStat>() }
+
+suspend fun measureFolder(dir: File, ver: Int): FolderStat = withContext(Dispatchers.IO) {
+    var size = 0L; var items = 0; var budget = 60_000
+    val stack = ArrayDeque<File>(); stack.add(dir)
+    while (stack.isNotEmpty() && budget > 0) {
+        ensureActive()
+        val d = stack.removeLast()
+        val ch = d.listFiles() ?: continue
+        if (d == dir) items = ch.size
+        for (c in ch) {
+            budget--
+            if (c.isDirectory) { if (!java.nio.file.Files.isSymbolicLink(c.toPath())) stack.add(c) } else size += c.length()
+        }
+    }
+    FolderStat(size, items, stack.isNotEmpty(), ver)
+}
+
+fun folderLine(s: FolderStat?, date: String): String =
+    if (s == null) date else "${s.items} ${if (s.items == 1) "Element" else "Elemente"} · ${if (s.partial) "≥ " else ""}${formatSize(s.size)} · $date"
+
 private fun hasThumbnail(f: File): Boolean = when (f.ext) {
     "avif" -> android.os.Build.VERSION.SDK_INT >= 31
     "heic", "heif" -> android.os.Build.VERSION.SDK_INT >= 28
@@ -338,6 +364,34 @@ private fun toggle(state: AppState, f: File) {
  * the ⋮ button opens the single-file menu.
  */
 @OptIn(ExperimentalFoundationApi::class)
+/** Grid cell: big thumbnail, name below. Tap opens, long-press selects. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FileTile(f: File, state: AppState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val selected = f in state.selected
+    val selecting = state.selected.isNotEmpty()
+    val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, tween(200), label = "tileBg")
+    val stat = if (f.isDirectory && LocalSettings.current?.folderSizes != false) FolderInfo.map[f.path] else null
+    Column(
+        modifier.padding(3.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+            .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() }, onLongClick = { toggle(state, f) })
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+            FileIcon(f, maxWidth.value.toInt())
+            if (selected) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+        Text(f.name, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        val sub = if (f.isDirectory) stat?.let { (if (it.partial) "≥ " else "") + formatSize(it.size) } else formatSize(f.length())
+        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
 @Composable
 fun FileRow(
     f: File,
@@ -360,6 +414,8 @@ fun FileRow(
     var details by remember { mutableStateOf(false) }
     val selected = f in state.selected
     val selecting = state.selected.isNotEmpty()
+    val compact = LocalSettings.current?.listMode == 1
+    val folderStat = if (f.isDirectory && LocalSettings.current?.folderSizes != false) FolderInfo.map[f.path] else null
     val nothingStyle = LocalNothing.current
     val bg by animateColorAsState(
         if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
@@ -387,17 +443,17 @@ fun FileRow(
                     onDragCancel = { state.dragFiles = emptyList() },
                 )
             }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 3.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Crossfade(selected, label = "rowIcon") { sel ->
             if (sel) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                Box(Modifier.size(if (compact) 34.dp else 44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
                 }
-            } else FileIcon(f)
+            } else FileIcon(f, if (compact) 34 else 44)
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,13 +463,13 @@ fun FileRow(
                     Modifier.padding(start = 6.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
             }
             // no listFiles() here: counting folder entries per row blocks the UI thread
-            val sub = subtitleOverride ?: if (f.isDirectory) formatDate(f.lastModified())
+            val sub = subtitleOverride ?: if (f.isDirectory) folderLine(folderStat, formatDate(f.lastModified()))
             else "${formatSize(f.length())} · ${formatDate(f.lastModified())}"
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // fixed size, so the row keeps its height when the menu button hides during selection
-        Box(Modifier.size(48.dp)) {
+        Box(Modifier.size(if (compact) 40.dp else 48.dp)) {
             if (!selecting) Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
                 DropdownMenu(menu, { menu = false }) {

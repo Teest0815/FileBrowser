@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +66,29 @@ class SettingsStore(ctx: Context) {
     fun chooseCovers(v: Boolean) {
         showCovers = v
         prefs.edit().putBoolean("covers", v).apply()
+    }
+
+    /** 0 list, 1 compact list, 2 grid */
+    var listMode by mutableStateOf(prefs.getInt("listMode", 0))
+        private set
+    fun chooseListMode(v: Int) { listMode = v; prefs.edit().putInt("listMode", v).apply() }
+
+    var swipeActions by mutableStateOf(prefs.getBoolean("swipe", false))
+        private set
+    fun chooseSwipe(v: Boolean) { swipeActions = v; prefs.edit().putBoolean("swipe", v).apply() }
+
+    var folderSizes by mutableStateOf(prefs.getBoolean("folderSizes", true))
+        private set
+    fun chooseFolderSizes(v: Boolean) { folderSizes = v; prefs.edit().putBoolean("folderSizes", v).apply() }
+
+    /** order and visibility of the sections on the home screen */
+    var homeOrder by mutableStateOf(prefs.getString("homeOrder", "pins,cats,quick,recent") ?: "pins,cats,quick,recent")
+        private set
+    var homeHidden by mutableStateOf(prefs.getString("homeHidden", "") ?: "")
+        private set
+    fun chooseHome(order: List<String>, hidden: Set<String>) {
+        homeOrder = order.joinToString(","); homeHidden = hidden.joinToString(",")
+        prefs.edit().putString("homeOrder", homeOrder).putString("homeHidden", homeHidden).apply()
     }
 
     var mediaBar by mutableStateOf(prefs.getBoolean("mediaBar", true))
@@ -162,6 +187,18 @@ class SettingsStore(ctx: Context) {
 }
 
 /** A settings group that folds open and closed, so the page stays short. */
+@Composable
+private fun SwitchRow(title: String, sub: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked, onChange)
+    }
+}
+
 @Composable
 private fun Group(title: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
@@ -267,6 +304,14 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
 
             }
             Group("Dateiliste") {
+                Text("Ansicht", Modifier.padding(start = 20.dp, top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Liste", "Kompakt", "Raster").forEachIndexed { i, n ->
+                        androidx.compose.material3.FilterChip(settings.listMode == i, { settings.chooseListMode(i) }, { Text(n) })
+                    }
+                }
+                SwitchRow("Ordnergröße anzeigen", "Wird im Hintergrund berechnet", settings.folderSizes) { settings.chooseFolderSizes(it) }
+                SwitchRow("Wischgesten in der Liste", "Nach rechts auswählen, nach links teilen. Verhindert das Wischen zwischen den zwei Ordner-Seiten auf einer Zeile.", settings.swipeActions) { settings.chooseSwipe(it) }
                 Row(Modifier.fillMaxWidth().clickable { state.showHidden = !state.showHidden }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -321,6 +366,23 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     Switch(state.sortDesc, { state.sortDesc = it })
                 }
 
+            }
+            Group("Startseite") {
+                val keys = listOf("pins" to "Angepinnt", "cats" to "Kategorien", "quick" to "Schnellzugriff", "recent" to "Zuletzt geöffnet")
+                val order = settings.homeOrder.split(',').filter { k -> keys.any { it.first == k } }.let { o -> o + keys.map { it.first }.filter { it !in o } }
+                val hidden = settings.homeHidden.split(',').toSet()
+                order.forEachIndexed { i, k ->
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(keys.first { it.first == k }.second, Modifier.weight(1f))
+                        androidx.compose.material3.IconButton({ settings.chooseHome(order.toMutableList().also { it.add(i - 1, it.removeAt(i)) }, hidden) }, enabled = i > 0) {
+                            Icon(Icons.Filled.ArrowUpward, "Nach oben")
+                        }
+                        androidx.compose.material3.IconButton({ settings.chooseHome(order.toMutableList().also { it.add(i + 1, it.removeAt(i)) }, hidden) }, enabled = i < order.lastIndex) {
+                            Icon(Icons.Filled.ArrowDownward, "Nach unten")
+                        }
+                        Switch(k !in hidden, { on -> settings.chooseHome(order, if (on) hidden - k else hidden + k) })
+                    }
+                }
             }
             Group("Konvertieren") {
                 Text("Export-Ordner", Modifier.padding(start = 20.dp, top = 4.dp),
