@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -141,7 +143,27 @@ fun ConvertScreen(state: AppState, onMenu: () -> Unit) {
                         Text(if (state.convertInputs.isEmpty()) "Dateien auswählen"
                         else "${state.convertInputs.size} Datei(en) – Auswahl ändern")
                     }
-                    Column(Modifier.animateContentSize()) {
+                    if (t == ConvertTool.ImagesToPdf || t == ConvertTool.PdfMerge) {
+                        // order = order of the pages / documents in the result
+                        if (state.convertInputs.size > 1) Text("Reihenfolge im Ergebnis – mit den Pfeilen ändern:", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val list = state.convertInputs
+                            list.forEachIndexed { i, f ->
+                                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        if (t == ConvertTool.ImagesToPdf) coil.compose.AsyncImage(f, null, Modifier.size(36.dp).padding(end = 8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                        Text(f.name, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                        fun move(to: Int) { state.convertInputs = list.toMutableList().also { val x = it.removeAt(i); it.add(to, x) } }
+                                        IconButton({ move(i - 1) }, Modifier.size(36.dp), enabled = i > 0) { Icon(Icons.Filled.ArrowUpward, "Nach oben", Modifier.size(20.dp)) }
+                                        IconButton({ move(i + 1) }, Modifier.size(36.dp), enabled = i < list.lastIndex) { Icon(Icons.Filled.ArrowDownward, "Nach unten", Modifier.size(20.dp)) }
+                                        IconButton({ state.convertInputs = list.toMutableList().also { it.removeAt(i) } }, Modifier.size(36.dp)) { Icon(Icons.Filled.Close, "Entfernen", Modifier.size(20.dp)) }
+                                    }
+                                }
+                            }
+                        }
+                    } else Column(Modifier.animateContentSize()) {
                         state.convertInputs.take(6).forEach {
                             Text("• ${it.name}", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
