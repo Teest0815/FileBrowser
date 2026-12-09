@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.filled.RotateLeft
@@ -311,9 +314,11 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
 @Composable
 fun TextViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
-    var size by remember { mutableFloatStateOf(13f) }
+    var size by remember { mutableFloatStateOf(state.settings.textSize) }
+    var reload by remember { mutableIntStateOf(0) }
+    var replaceOpen by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val content by produceState<androidx.compose.ui.text.AnnotatedString?>(null, file, dark) {
+    val content by produceState<androidx.compose.ui.text.AnnotatedString?>(null, file, dark, reload) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val raw = file.inputStream().use { it.readNBytes(2 * 1024 * 1024).toString(Charsets.UTF_8) }
@@ -366,13 +371,35 @@ fun TextViewer(state: AppState, file: File) {
             BackTopBar(file.name, { pop(state) }) {
                 IconButton({ if (searchOpen) closeSearch() else searchOpen = true }) { Icon(Icons.Filled.Search, "Suchen") }
                 ViewerMenu(state, file) { close ->
-                    DropdownMenuItem({ Text("Schriftgröße ändern") }, { size = if (size >= 22f) 10f else size + 3f; close() },
+                    DropdownMenuItem({ Text("Suchen & Ersetzen …") }, { close(); replaceOpen = true },
+                        leadingIcon = { Icon(Icons.Filled.Search, null) })
+                    DropdownMenuItem({ Text("Schriftgröße ändern (oder mit zwei Fingern zoomen)") },
+                        { size = if (size >= 22f) 10f else size + 3f; state.settings.chooseTextSize(size); close() },
                         leadingIcon = { Icon(Icons.Filled.TextFields, null) })
+                    DropdownMenuItem({ Text(if (state.settings.lineNumbers) "Zeilennummern ausblenden" else "Zeilennummern einblenden") },
+                        { state.settings.chooseLineNumbers(!state.settings.lineNumbers); close() })
                 }
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize().onSizeChanged { viewH = it.height.toFloat() }) {
+        if (replaceOpen) ReplaceDialog(file, query, { n -> replaceOpen = false; reload++; toast(ctx, "$n Stellen ersetzt") }) { replaceOpen = false }
+        Box(Modifier.padding(pad).fillMaxSize().onSizeChanged { viewH = it.height.toFloat() }
+            .pointerInput(Unit) {
+                // two fingers zoom the text size; one finger keeps scrolling / selecting
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    var zoomed = false
+                    do {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (ev.changes.count { it.pressed } >= 2) {
+                            val z = ev.calculateZoom()
+                            if (z != 1f) { size = (size * z).coerceIn(8f, 40f); zoomed = true }
+                            ev.changes.forEach { it.consume() }
+                        }
+                    } while (ev.changes.any { it.pressed })
+                    if (zoomed) state.settings.chooseTextSize(size)
+                }
+            }) {
             val c = content
             if (c == null) AppCircularProgress(Modifier.align(Alignment.Center))
             else {
@@ -383,9 +410,9 @@ fun TextViewer(state: AppState, file: File) {
                     color = MaterialTheme.colorScheme.onBackground)
                 ScrollStateThumb(vscroll) {
                 Row(Modifier.fillMaxSize().verticalScroll(vscroll).padding(vertical = 12.dp)) {
-                    Text(gutter, Modifier.padding(horizontal = 8.dp), style = style.copy(
+                    if (state.settings.lineNumbers) Text(gutter, Modifier.padding(horizontal = 8.dp), style = style.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End)) else Spacer(Modifier.width(12.dp))
                     SelectionContainer(Modifier.weight(1f)) {
                         Text(shownText ?: c, Modifier.horizontalScroll(rememberScrollState())
                             .drawBehind {
@@ -409,6 +436,45 @@ fun TextViewer(state: AppState, file: File) {
             )
         }
     }
+}
+
+/** Replaces text in the file itself (UTF-8) after showing how many places will change. */
+@Composable
+private fun ReplaceDialog(file: File, initial: String, onDone: (Int) -> Unit, onClose: () -> Unit) {
+    var find by remember { mutableStateOf(initial) }
+    var repl by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    val raw by produceState<String?>(null, file) {
+        value = withContext(Dispatchers.IO) { runCatching { if (file.length() > 20_000_000L) null else file.readText() }.getOrNull() }
+    }
+    val count = remember(raw, find, matchCase) {
+        val t = raw
+        if (t == null || find.isEmpty()) 0 else { var n = 0; var i = t.indexOf(find, 0, !matchCase); while (i >= 0) { n++; i = t.indexOf(find, i + find.length, !matchCase) }; n }
+    }
+    val ctx = LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose, title = { Text("Suchen & Ersetzen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Suchen") })
+                androidx.compose.material3.OutlinedTextField(repl, { repl = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Ersetzen durch") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(matchCase, { matchCase = it }); Text("Groß/Klein beachten", Modifier.padding(start = 10.dp))
+                }
+                Text(if (raw == null) "Datei wird gelesen …" else "$count Treffer", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Die Datei selbst wird geändert.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val t = raw ?: return@TextButton
+                if (!file.canWrite()) { toast(ctx, "Die Datei ist schreibgeschützt"); return@TextButton }
+                runCatching { file.writeText(t.replace(find, repl, ignoreCase = !matchCase)) }
+                    .onSuccess { onDone(count) }.onFailure { toast(ctx, "Speichern fehlgeschlagen") }
+            }, enabled = count > 0) { Text("Alle ersetzen") }
+        },
+        dismissButton = { TextButton(onClose) { Text("Abbrechen") } },
+    )
 }
 
 // ───────────────────────── Audio / Video ─────────────────────────
@@ -447,18 +513,96 @@ private fun MidiPlayer(file: File) {
     }
 }
 
+private val SUB_EXT = setOf("srt", "vtt", "ass", "ssa", "ttml")
+
+private fun subtitleFilesFor(video: File): List<File> =
+    (video.parentFile?.listFiles() ?: emptyArray()).filter {
+        it.isFile && it.extension.lowercase() in SUB_EXT && it.nameWithoutExtension.startsWith(video.nameWithoutExtension)
+    }.sortedBy { it.name }
+
+private fun subtitleConfig(video: File, f: File, default: Boolean): MediaItem.SubtitleConfiguration {
+    val mime = when (f.extension.lowercase()) {
+        "vtt" -> androidx.media3.common.MimeTypes.TEXT_VTT
+        "ass", "ssa" -> androidx.media3.common.MimeTypes.TEXT_SSA
+        "ttml" -> androidx.media3.common.MimeTypes.APPLICATION_TTML
+        else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+    }
+    // "film.de.srt" -> label "de"
+    val label = f.nameWithoutExtension.removePrefix(video.nameWithoutExtension).trim('.', ' ', '_', '-').ifBlank { null }
+    return MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(f)).setMimeType(mime).setLabel(label ?: f.name)
+        .setSelectionFlags(if (default) androidx.media3.common.C.SELECTION_FLAG_DEFAULT else 0).build()
+}
+
 @Composable
 fun MediaViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
     val midi = file.ext in MIDI_EXT
     val player = remember(file) {
         if (midi) null else ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+            // subtitle files next to the video with the same name start with the video (first one is shown)
+            val subs = subtitleFilesFor(file).mapIndexed { i, f -> subtitleConfig(file, f, i == 0) }
+            setMediaItem(MediaItem.Builder().setUri(android.net.Uri.fromFile(file)).setSubtitleConfigurations(subs).build())
             prepare()
             playWhenReady = true
         }
     }
     DisposableEffect(player) { onDispose { player?.release() } }
+    var speed by remember(file) { mutableFloatStateOf(1f) }
+    var speedDlg by remember { mutableStateOf(false) }
+    var subDlg by remember { mutableStateOf(false) }
+    var subsOff by remember(file) { mutableStateOf(false) }
+    val act = ctx.findActivity()
+    var inPip by remember { mutableStateOf(false) }
+    DisposableEffect(act) {
+        val l = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { inPip = it.isInPictureInPictureMode }
+        (act as? androidx.activity.ComponentActivity)?.addOnPictureInPictureModeChangedListener(l)
+        onDispose { (act as? androidx.activity.ComponentActivity)?.removeOnPictureInPictureModeChangedListener(l) }
+    }
+    fun enterPip() {
+        val a = act ?: return
+        if (android.os.Build.VERSION.SDK_INT < 26 || !ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            toast(ctx, "Bild-in-Bild wird auf diesem Gerät nicht unterstützt"); return
+        }
+        val vs = player?.videoSize
+        val ratio = if (vs != null && vs.width > 0 && vs.height > 0) (vs.width.toFloat() / vs.height).coerceIn(0.45f, 2.3f) else 16f / 9f
+        runCatching {
+            a.enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational((ratio * 1000).toInt(), 1000)).build())
+        }.onFailure { toast(ctx, "Bild-in-Bild nicht möglich") }
+    }
+    if (speedDlg && player != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { speedDlg = false }, title = { Text("Geschwindigkeit") },
+        text = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f).forEach { v ->
+                    androidx.compose.material3.FilterChip(speed == v, { speed = v; player.setPlaybackSpeed(v); speedDlg = false }, { Text(if (v == 1f) "Normal" else "${v}x") })
+                }
+            }
+        },
+        confirmButton = { TextButton({ speedDlg = false }) { Text("Schließen") } },
+    )
+    if (subDlg && player != null) {
+        val subs = remember(file) { (file.parentFile?.listFiles() ?: emptyArray()).filter { it.isFile && it.extension.lowercase() in SUB_EXT }.sortedBy { it.name.lowercase() } }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { subDlg = false }, title = { Text("Untertitel") },
+            text = {
+                Column {
+                    if (subs.isEmpty()) Text("Im Ordner liegen keine Untertitel-Dateien (.srt, .vtt, .ass).", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    subs.forEach { f ->
+                        Text(f.name, Modifier.fillMaxWidth().clickable {
+                            subDlg = false
+                            val pos = player.currentPosition
+                            player.setMediaItem(MediaItem.Builder().setUri(android.net.Uri.fromFile(file))
+                                .setSubtitleConfigurations(listOf(subtitleConfig(file, f, true))).build(), pos)
+                            player.prepare(); subsOff = false
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false).build()
+                        }.padding(vertical = 12.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            confirmButton = { TextButton({ subDlg = false }) { Text("Schließen") } },
+        )
+    }
     val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val full = land && player != null
@@ -480,13 +624,27 @@ fun MediaViewer(state: AppState, file: File) {
     Scaffold(
         containerColor = Color.Black,
         topBar = {
-            if (!full) BackTopBar(file.name, { pop(state) }) { ViewerMenu(state, file) }
+            if (!full && !inPip) BackTopBar(file.name, { pop(state) }) {
+                ViewerMenu(state, file) { close ->
+                    if (player != null) {
+                        DropdownMenuItem({ Text("Geschwindigkeit (${if (speed == 1f) "normal" else "${speed}x"})") }, { close(); speedDlg = true })
+                        DropdownMenuItem({ Text("Untertitel laden …") }, { close(); subDlg = true })
+                        DropdownMenuItem({ Text(if (subsOff) "Untertitel einblenden" else "Untertitel ausblenden") }, {
+                            close(); subsOff = !subsOff
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, subsOff).build()
+                        })
+                        DropdownMenuItem({ Text("Bild-in-Bild") }, { close(); enterPip() })
+                    }
+                }
+            }
         },
     ) { pad ->
         Box(Modifier.padding(if (full) androidx.compose.foundation.layout.PaddingValues(0.dp) else pad).fillMaxSize()) {
             if (player == null) MidiPlayer(file)
             else AndroidView(
                 factory = { c -> PlayerView(c).apply { this.player = player; useController = true; controllerShowTimeoutMs = 3000 } },
+                update = { it.useController = !inPip },
                 modifier = Modifier.fillMaxSize()
                     .pointerInput(Unit) {
                         awaitEachGesture {

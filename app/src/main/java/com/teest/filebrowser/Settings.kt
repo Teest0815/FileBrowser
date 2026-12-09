@@ -68,6 +68,18 @@ class SettingsStore(ctx: Context) {
         prefs.edit().putBoolean("covers", v).apply()
     }
 
+    var textSize by mutableStateOf(prefs.getFloat("textSize", 13f))
+        private set
+    fun chooseTextSize(v: Float) { textSize = v; prefs.edit().putFloat("textSize", v).apply() }
+
+    var lineNumbers by mutableStateOf(prefs.getBoolean("lineNumbers", true))
+        private set
+    fun chooseLineNumbers(v: Boolean) { lineNumbers = v; prefs.edit().putBoolean("lineNumbers", v).apply() }
+
+    var pdfNight by mutableStateOf(prefs.getBoolean("pdfNight", false))
+        private set
+    fun choosePdfNight(v: Boolean) { pdfNight = v; prefs.edit().putBoolean("pdfNight", v).apply() }
+
     /** 0 list, 1 compact list, 2 grid */
     var listMode by mutableStateOf(prefs.getInt("listMode", 0))
         private set

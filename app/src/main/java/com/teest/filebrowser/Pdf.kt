@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -252,6 +254,8 @@ private fun edgeColor(b: Bitmap): Color {
     return Color(r / n / 255f, g / n / 255f, bl / n / 255f)
 }
 
+val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 fun PdfViewer(state: AppState, file: File) {
     val ctx = LocalContext.current
@@ -260,10 +264,17 @@ fun PdfViewer(state: AppState, file: File) {
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 
     var docBg by remember { mutableStateOf<Color?>(null) }
-    val bg by animateColorAsState(docBg ?: MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
+    val bg by animateColorAsState(
+        docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
+            ?: if (night) Color(0xFF121212) else MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
     val fg = if (bg.luminance() < 0.5f) Color.White else Color.Black
     var fit by remember { mutableStateOf(state.settings.pdfFit) }
-    val pager = rememberPagerState { pageCount }
+    val pager = rememberPagerState(initialPage = PdfMemory.lastPage(ctx, file).coerceIn(0, (pageCount - 1).coerceAtLeast(0))) { pageCount }
+    var bookmarks by remember(file) { mutableStateOf(PdfMemory.bookmarks(ctx, file)) }
+    var indexOpen by remember { mutableStateOf(false) }
+    var night by remember { mutableStateOf(state.settings.pdfNight) }
+    // continue where you stopped reading
+    LaunchedEffect(pager.currentPage) { if (pageCount > 0) PdfMemory.setLastPage(ctx, file, pager.currentPage) }
     val vscope = rememberCoroutineScope()
     val formValues = remember(file) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var formDirty by remember(file) { mutableStateOf(false) }
@@ -315,6 +326,11 @@ fun PdfViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; state.settings.choosePdfFit(fit); close() })
+                    DropdownMenuItem({ Text(if (pager.currentPage in bookmarks) "Lesezeichen entfernen (Seite ${pager.currentPage + 1})" else "Lesezeichen setzen (Seite ${pager.currentPage + 1})") },
+                        { bookmarks = PdfMemory.toggleBookmark(ctx, file, pager.currentPage); close() })
+                    DropdownMenuItem({ Text("Lesezeichen & Inhalt …") }, { close(); indexOpen = true })
+                    DropdownMenuItem({ Text(if (night) "Nachtmodus aus" else "Nachtmodus") },
+                        { night = !night; state.settings.choosePdfNight(night); close() })
                     DropdownMenuItem({ Text(if (editMode) "Bearbeiten beenden" else "Bearbeiten (Text, Unterschrift …)") },
                         { editMode = !editMode; if (!editMode) { edit.pen = null; edit.pending = null; edit.selected = -1 }; close() })
                     DropdownMenuItem({ Text("Seiten verwalten …") }, { close(); state.stack.add(Screen.PdfPages(file)) })
@@ -331,8 +347,9 @@ fun PdfViewer(state: AppState, file: File) {
                 }
             }
         } else {
+            if (indexOpen) PdfIndexDialog(ctx, file, bookmarks, pager.currentPage, { p -> indexOpen = false; vscope.launch { pager.scrollToPage(p) } }) { indexOpen = false }
             Box(Modifier.padding(pad).fillMaxSize()) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalPdfNight provides night) {
                 PagerScrollThumb(pager) {
                 VerticalPager(pager, Modifier.fillMaxSize(), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
@@ -359,9 +376,11 @@ fun PdfViewer(state: AppState, file: File) {
                         shape = RoundedCornerShape(50),
                         color = fg.copy(alpha = 0.14f),
                     ) {
-                        Text("${pager.currentPage + 1} / $pageCount", color = fg,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (pager.currentPage in bookmarks) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Bookmark, null,
+                                Modifier.size(16.dp).padding(end = 4.dp), tint = fg)
+                            Text("${pager.currentPage + 1} / $pageCount", color = fg, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
@@ -577,6 +596,9 @@ private fun PdfPageContent(
             },
     ) {
         if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
+        val nightMode = LocalPdfNight.current
+        paint.colorFilter = if (nightMode) android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) else null
         Canvas(Modifier.fillMaxSize()) {
             val s = fit * scale
             val left = w / 2f + offX - pw * s / 2f
