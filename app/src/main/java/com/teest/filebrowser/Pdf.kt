@@ -268,12 +268,6 @@ fun PdfViewer(state: AppState, file: File) {
 
     var night by remember { mutableStateOf(state.settings.pdfNight) }
     val backdrop = rememberGlassBackdrop() // what the page number and the save button blur
-    var editBarH by remember { mutableIntStateOf(0) }
-    var pillH by remember { mutableIntStateOf(0) }
-    val barLift by androidx.compose.animation.core.animateDpAsState(
-        if (editMode) with(LocalDensity.current) { editBarH.toDp() } + 16.dp else 0.dp,
-        androidx.compose.animation.core.tween(300), label = "barLift",
-    )
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
@@ -292,6 +286,12 @@ fun PdfViewer(state: AppState, file: File) {
     val formStyle = remember(file) { FormStyle() }
     val edit = remember(file) { PdfEditState() }
     var editMode by remember(file) { mutableStateOf(false) }
+    var editBarH by remember { mutableIntStateOf(0) }
+    var pillH by remember { mutableIntStateOf(0) }
+    val barLift by androidx.compose.animation.core.animateDpAsState(
+        if (editMode) with(LocalDensity.current) { editBarH.toDp() } + 16.dp else 0.dp,
+        androidx.compose.animation.core.tween(300), label = "barLift",
+    )
     fun saveFormNow() {
         vscope.launch {
             val out = withContext(Dispatchers.IO) {
