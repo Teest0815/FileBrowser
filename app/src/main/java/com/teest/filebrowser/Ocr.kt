@@ -93,10 +93,10 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float, lift: Float = 0.0
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides blue) {
     SelectionContainer(Modifier.size(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
         Box(Modifier.fillMaxSize()) {
-            for (ln in lines) {
+            for (ln in lines) androidx.compose.runtime.key(ln) { // keyed by word, so a selection survives words coming and going
                 val lw = (ln.r - ln.l) * wPx
                 val lh = (ln.b - ln.t) * hPx
-                if (!(lw >= 1f && lh >= 2f) || lw.isNaN() || lh.isNaN()) continue
+                if (!(lw >= 1f && lh >= 2f) || lw.isNaN() || lh.isNaN()) return@key
                 // width of the word at a fixed reference size (measured once); the font size is then chosen so the word
                 // is exactly as wide as in the page. No transforms, which the selection handles cannot follow.
                 val ref = remember(ln.text) {

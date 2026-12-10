@@ -1,5 +1,9 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
@@ -130,7 +134,11 @@ private fun Modifier.glassMenu(shape: Shape, base: Color): Modifier {
     }.border(0.6.dp, Color.White.copy(alpha = 0.22f), shape)
 }
 
-/** Dropdown menu in the app's look: frosted glass or a plain surface; light/dark can follow the page ([LocalMenuLight]). */
+/**
+ * Dropdown menu in the app's look: frosted glass or a plain surface; light/dark can follow the page ([LocalMenuLight]).
+ * It positions itself: below the button, and if the fully unfolded menu would not fit there it starts higher up, so it never
+ * moves when "Weitere Optionen" is opened or closed. Taller than the screen: it scrolls.
+ */
 @Composable
 fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -140,52 +148,69 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
         false -> cs.copy(surfaceContainer = Color(0xFF2A2A2E), onSurface = Color(0xFFE6E6EA), onSurfaceVariant = Color(0xFFC4C6D0))
     }
     val shape = RoundedCornerShape(14.dp)
-    // the popup stays composed while its own fade/scale-out plays; the menu keeps its top edge and scrolls instead of sliding up
+    // the popup stays composed while its own fade/scale-out plays
     var alive by remember { mutableStateOf(false) }
     val prog = remember { androidx.compose.animation.core.Animatable(0f) }
-    var topY by remember { mutableStateOf<Float?>(null) }
-    val mm = remember { MenuMetrics() }
-    var fullH by remember { mutableIntStateOf(0) } // height with the "Weitere Optionen" part unfolded (measured at layout time, so it never jumps)
     androidx.compose.runtime.LaunchedEffect(expanded) {
         if (expanded) {
-            topY = null; alive = true
-            // stay invisible for a few frames until position and size are known, so the menu appears where it will stay
-            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            alive = true
+            androidx.compose.runtime.withFrameNanos { } // one frame invisible, so position and size are settled when it shows
             prog.animateTo(1f, tween(240))
-        }
-        else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
+        } else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
     }
+    if (!alive) return
     val dens = androidx.compose.ui.platform.LocalDensity.current
+    val margin = with(dens) { 48.dp.roundToPx() }
     val screenH = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels
-    var mod: Modifier = Modifier.graphicsLayer {
-        alpha = prog.value
-        val s = 0.9f + 0.1f * prog.value
-        scaleX = s; scaleY = s
-        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)
+    val mm = remember { MenuMetrics() }
+    val provider = remember(mm, margin) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                // height of the fully unfolded menu, whether or not the extra items are shown right now
+                val h = popupContentSize.height + if (mm.moreShown) 0 else mm.moreH
+                var y = anchorBounds.bottom
+                if (y + h > windowSize.height - margin) y = windowSize.height - margin - h
+                y = y.coerceAtLeast(margin)
+                var x = anchorBounds.left
+                if (x + popupContentSize.width > windowSize.width - margin / 3) x = anchorBounds.right - popupContentSize.width
+                x = x.coerceIn(margin / 3, (windowSize.width - popupContentSize.width - margin / 3).coerceAtLeast(margin / 3))
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
     }
-    // The menu is placed for its fully unfolded height: if that would not fit below the button, it starts higher up
-    // (instead of sliding up when "Weitere Optionen" opens), and anything beyond the screen scrolls.
-    val margin = with(dens) { 64.dp.toPx() } // the popup positioner itself keeps 48dp to the screen edges
-    val shiftPx = topY?.let { y -> (y + fullH - (screenH - margin)).coerceIn(0f, (y - with(dens) { 48.dp.toPx() }).coerceAtLeast(0f)) } ?: 0f
-    topY?.let { y -> mod = mod.heightIn(max = with(dens) { (screenH - (y - shiftPx) - margin).coerceAtLeast(160.dp.toPx()).toDp() }) }
-    mod = mod.onGloballyPositioned { if (topY == null) topY = it.positionOnScreen().y }
-        .onSizeChanged { fullH = it.height + (if (mm.moreShown) 0 else mm.moreH) }.glassMenu(shape, scheme.surfaceContainer)
-    DropdownMenu(
-        alive, onDismissRequest,
-        modifier = mod,
-        offset = androidx.compose.ui.unit.DpOffset(0.dp, with(dens) { (-shiftPx).toDp() }),
-        shape = shape, containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp, border = null,
+    androidx.compose.ui.window.Popup(
+        popupPositionProvider = provider, onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalMenuMetrics provides mm) {
-            MaterialTheme(colorScheme = scheme) { Column { content() } }
+        Box(Modifier.graphicsLayer {
+            alpha = prog.value
+            val sc = 0.9f + 0.1f * prog.value
+            scaleX = sc; scaleY = sc
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)
+        }) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalMenuMetrics provides mm) {
+                MaterialTheme(colorScheme = scheme) {
+                    Column(
+                        Modifier
+                            .widthIn(min = 112.dp, max = 280.dp).width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                            .heightIn(max = with(dens) { (screenH - 2 * margin).toDp() })
+                            .glassMenu(shape, scheme.surfaceContainer)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    ) { content() }
+                }
+            }
         }
     }
 }
 
 /** Shared between a menu and its "Weitere Optionen" part, so the menu can be placed for its fully unfolded size. */
 class MenuMetrics {
-    var moreH by mutableIntStateOf(0)     // height of the folded-away items
-    var moreShown by mutableStateOf(false) // are they taking space right now
+    var moreH = 0            // height of the folded-away items (written while measuring, read by the menu's positioner)
+    var moreShown = false    // are they taking space right now
 }
 val LocalMenuMetrics = compositionLocalOf<MenuMetrics?> { null }
 
@@ -202,7 +227,6 @@ fun MoreSection(content: @Composable () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(more) {
         if (more) { space = true; a.animateTo(1f, tween(240)) } else { a.animateTo(0f, tween(180)); space = false }
     }
-    androidx.compose.runtime.SideEffect { mm?.moreShown = space }
     DropdownMenuItem(
         { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
         trailingIcon = { Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
@@ -211,9 +235,10 @@ fun MoreSection(content: @Composable () -> Unit) {
         Modifier
             .layout { m, c ->
                 val p = m.measure(c)
+                mm?.moreH = p.height; mm?.moreShown = space
                 layout(p.width, if (space) p.height else 0) { p.place(0, 0) }
             }
             .clipToBounds()
             .graphicsLayer { alpha = a.value; translationY = -(1f - a.value) * size.height / 6f }
-    ) { Column(Modifier.onSizeChanged { mm?.moreH = it.height }) { content() } }
+    ) { Column { content() } }
 }
