@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.size
 import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
