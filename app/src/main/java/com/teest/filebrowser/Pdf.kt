@@ -1,5 +1,8 @@
 package com.teest.filebrowser
 
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import android.graphics.Bitmap
 import android.graphics.Color as AColor
 import android.graphics.Matrix as AMatrix
@@ -265,6 +268,12 @@ fun PdfViewer(state: AppState, file: File) {
 
     var night by remember { mutableStateOf(state.settings.pdfNight) }
     val backdrop = rememberGlassBackdrop() // what the page number and the save button blur
+    var editBarH by remember { mutableIntStateOf(0) }
+    var pillH by remember { mutableIntStateOf(0) }
+    val barLift by androidx.compose.animation.core.animateDpAsState(
+        if (editMode) with(LocalDensity.current) { editBarH.toDp() } + 16.dp else 0.dp,
+        androidx.compose.animation.core.tween(300), label = "barLift",
+    )
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
@@ -354,6 +363,8 @@ fun PdfViewer(state: AppState, file: File) {
                 // the bar must stay visible on the page: if accent and page colour are too alike, use a dark or light bar instead
                 val thumbColor = if (kotlin.math.abs(accent.luminance() - bg.luminance()) < 0.3f)
                     (if (bg.luminance() > 0.5f) Color(0xFF263238) else Color(0xFFEEEEEE)) else accent
+                // fill of the page number / save button when the glass effect is off: opaque (the tint laid over the page colour)
+                val glassSolid = fg.copy(alpha = 0.14f).compositeOver(bg)
                 androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalPdfNight provides night, LocalThumbColor provides thumbColor) {
                 PagerScrollThumb(pager) {
                 VerticalPager(pager, Modifier.fillMaxSize().glassSource(backdrop), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
@@ -365,10 +376,10 @@ fun PdfViewer(state: AppState, file: File) {
                 }
                 }
                 if (hasFormFields || edit.items.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalGlassBackdrop provides backdrop) {
-                    FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp), fg) { saveFormNow() }
+                    FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = barLift), fg, glassSolid) { saveFormNow() }
                 }
                 if (editMode) PdfEditBar(edit, { editMode = false; edit.pen = null; edit.pending = null; edit.selected = -1 },
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).onSizeChanged { editBarH = it.height })
                 SearchPill(
                     searchOpen, query, { query = it; searched = false }, { runSearch() },
                     status = when { hits.isNotEmpty() -> "${hitIdx + 1}/${hits.size}"; searched -> "Keine Treffer"; else -> null },
@@ -377,9 +388,11 @@ fun PdfViewer(state: AppState, file: File) {
                 )
                 if (pageCount > 1) androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
                     Surface(
-                        // while editing, the edit bar sits at the bottom, so the page number moves to the top
-                        Modifier.align(if (editMode) Alignment.TopCenter else Alignment.BottomCenter).padding(16.dp)
-                            .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f), blur = true),
+                        // vertically centred on the save button (64dp square, 16dp from the edges); while editing both sit just above the edit bar
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(bottom = barLift + 48.dp - with(LocalDensity.current) { (pillH / 2).toDp() })
+                            .onSizeChanged { pillH = it.height }
+                            .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), glassSolid, blur = true),
                         shape = RoundedCornerShape(50),
                         color = Color.Transparent,
                     ) {

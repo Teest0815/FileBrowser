@@ -236,23 +236,24 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
 
 /** Bottom-right: font controls for the focused text field (above the keyboard) and the save button. */
 @Composable
-fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onSave: () -> Unit) {
+fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, solid: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onSave: () -> Unit) {
     val f = style.focused
     androidx.compose.foundation.layout.Column(
-        modifier.androidx_imePadding().padding(12.dp),
+        modifier.androidx_imePadding().padding(16.dp),
         horizontalAlignment = Alignment.End,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
         if (dirty || style.touched) {
             // same look as the page number (blurred tinted glass in the page's foreground colour), a square with only the symbol
             val fg = if (tint == androidx.compose.ui.graphics.Color.Unspecified) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else tint
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+            val solidFill = if (solid == androidx.compose.ui.graphics.Color.Unspecified) androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant else solid
             androidx.compose.material3.Surface(
-                onSave, Modifier.size(56.dp).glass(shape, fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f), blur = true),
+                onSave, Modifier.size(64.dp).glass(shape, fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f).let { if (solid == androidx.compose.ui.graphics.Color.Unspecified) it else solidFill }, blur = true),
                 shape = shape, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = fg,
             ) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, "Speichern", Modifier.size(26.dp))
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, "Speichern", Modifier.size(30.dp))
                 }
             }
         }
