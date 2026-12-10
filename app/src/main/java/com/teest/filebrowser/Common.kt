@@ -120,12 +120,15 @@ fun BackTopBar(
     if (LocalChromeless.current) return
     // on a page with its own colour (PDF) the menu follows that colour: light page = light menu
     val menuLight: Boolean? = if (containerColor == MaterialTheme.colorScheme.background) null else containerColor.luminance() > 0.5f
+    val bar = LocalBarGlass.current
+    val glassBar = bar != null && LocalSettings.current?.glass != false
     TopAppBar(
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
         actions = { androidx.compose.runtime.CompositionLocalProvider(LocalMenuLight provides menuLight) { actions() } },
+        modifier = if (glassBar) Modifier.glassBar(bar!!, containerColor) else Modifier,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = containerColor,
+            containerColor = if (glassBar) Color.Transparent else containerColor,
             titleContentColor = contentColor,
             navigationIconContentColor = contentColor,
             actionIconContentColor = contentColor,

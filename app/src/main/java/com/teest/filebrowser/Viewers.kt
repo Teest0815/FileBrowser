@@ -150,7 +150,7 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
     val pending = turns[page] ?: 0
     var showBg by remember { mutableStateOf(false) }
     if (showBg) BgRemoveDialog(current, { showBg = false }, { state.refresh() })
-    Scaffold(
+    GlassScaffold(
         containerColor = Color.Black,
         topBar = {
             BackTopBar("${current.name}  (${page + 1}/${files.size})", { pop(state) }) {
@@ -368,7 +368,7 @@ fun TextViewer(state: AppState, file: File) {
         }
     }
     fun closeSearch() { searchOpen = false; query = "" }
-    Scaffold(
+    GlassScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { pop(state) }) {
@@ -624,7 +624,7 @@ fun MediaViewer(state: AppState, file: File) {
     var zoom by remember(file) { mutableFloatStateOf(1f) }
     var zx by remember(file) { mutableFloatStateOf(0f) }
     var zy by remember(file) { mutableFloatStateOf(0f) }
-    Scaffold(
+    GlassScaffold(
         containerColor = Color.Black,
         topBar = {
             if (!full && !inPip) BackTopBar(file.name, { pop(state) }) {

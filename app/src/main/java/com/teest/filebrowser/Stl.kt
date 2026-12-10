@@ -277,7 +277,7 @@ fun StlViewer(state: AppState, file: File) {
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bgInt = if (dark) 0x14181D else 0xEEF1F6
-    Scaffold(
+    GlassScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }

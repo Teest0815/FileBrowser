@@ -77,7 +77,7 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
 
     val isComic = file.ext in setOf("cbz", "cbr")
 
-    Scaffold(
+    GlassScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(if (prefix.isEmpty()) file.name else prefix.trimEnd('/').substringAfterLast('/'),
