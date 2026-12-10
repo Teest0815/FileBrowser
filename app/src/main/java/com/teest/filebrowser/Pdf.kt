@@ -364,7 +364,7 @@ fun PdfViewer(state: AppState, file: File) {
                 }
                 }
                 if (hasFormFields || edit.items.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
-                    FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp)) { saveFormNow() }
+                    FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp), fg) { saveFormNow() }
                 }
                 if (editMode) PdfEditBar(edit, { editMode = false; edit.pen = null; edit.pending = null; edit.selected = -1 },
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))

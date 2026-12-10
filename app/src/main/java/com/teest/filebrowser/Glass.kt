@@ -1,5 +1,6 @@
 package com.teest.filebrowser
 
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
@@ -154,7 +155,7 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
     androidx.compose.runtime.LaunchedEffect(expanded) {
         if (expanded) {
             alive = true
-            androidx.compose.runtime.withFrameNanos { } // one frame invisible, so position and size are settled when it shows
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } } // invisible for a few frames, so position and size are settled when it shows
             prog.animateTo(1f, tween(240))
         } else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
     }
@@ -163,14 +164,15 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
     val margin = with(dens) { 48.dp.roundToPx() }
     val screenH = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels
     val mm = remember { MenuMetrics() }
-    val provider = remember(mm, margin) {
+    val moreHKey = mm.moreH // a new positioner (and so a new placement) when the unfolded size becomes known
+    val provider = remember(mm, margin, moreHKey) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: IntSize,
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: IntSize,
             ): androidx.compose.ui.unit.IntOffset {
                 // height of the fully unfolded menu, whether or not the extra items are shown right now
-                val h = popupContentSize.height + if (mm.moreShown) 0 else mm.moreH
+                val h = popupContentSize.height - mm.shownH + mm.moreH
                 var y = anchorBounds.bottom
                 if (y + h > windowSize.height - margin) y = windowSize.height - margin - h
                 y = y.coerceAtLeast(margin)
@@ -209,23 +211,23 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
 
 /** Shared between a menu and its "Weitere Optionen" part, so the menu can be placed for its fully unfolded size. */
 class MenuMetrics {
-    var moreH = 0            // height of the folded-away items (written while measuring, read by the menu's positioner)
-    var moreShown = false    // are they taking space right now
+    var moreH by mutableIntStateOf(0) // full height of the folded-away items (measured for real, not in intrinsic passes)
+    var shownH = 0                    // how much of it is visible right now (animated)
 }
 val LocalMenuMetrics = compositionLocalOf<MenuMetrics?> { null }
 
 /**
- * "Weitere Optionen" row that unfolds the less common items. They are always composed (so the menu keeps the width of its widest
- * item), but take no height until unfolded; then they fade in. The menu window is resized once, not frame by frame.
+ * "Weitere Optionen" row that unfolds the less common items. They are always composed (so the menu keeps the width of its
+ * widest item) but take height only as far as the animation has opened them; the menu frame grows and shrinks with it.
+ * The menu keeps its position while this happens, because it is placed for its fully unfolded height.
  */
 @Composable
 fun MoreSection(content: @Composable () -> Unit) {
     val mm = LocalMenuMetrics.current
     var more by remember { mutableStateOf(false) }
-    var space by remember { mutableStateOf(false) } // keeps the height until the fade-out has finished
     val a = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(more) {
-        if (more) { space = true; a.animateTo(1f, tween(240)) } else { a.animateTo(0f, tween(180)); space = false }
+        a.animateTo(if (more) 1f else 0f, tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
     DropdownMenuItem(
         { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
@@ -235,10 +237,11 @@ fun MoreSection(content: @Composable () -> Unit) {
         Modifier
             .layout { m, c ->
                 val p = m.measure(c)
-                mm?.moreH = p.height; mm?.moreShown = space
-                layout(p.width, if (space) p.height else 0) { p.place(0, 0) }
+                val h = (p.height * a.value).roundToInt()
+                mm?.shownH = h
+                layout(p.width, h) { p.place(0, 0) }
             }
             .clipToBounds()
-            .graphicsLayer { alpha = a.value; translationY = -(1f - a.value) * size.height / 6f }
-    ) { Column { content() } }
+            .graphicsLayer { alpha = a.value }
+    ) { Column(Modifier.onSizeChanged { mm?.moreH = it.height }) { content() } }
 }

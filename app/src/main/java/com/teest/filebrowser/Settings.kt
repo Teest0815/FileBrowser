@@ -313,6 +313,9 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     RadioRow(m.label, settings.themeMode == m) { settings.setTheme(m) }
                 }
 
+    SubHead("Glas-Effekt")
+                SwitchRow("Milchglas-Effekt", "Menüs weichgezeichnet (ab Android 12), Seitenzahl und Speichern-Schalter im PDF halbtransparent", settings.glass) { settings.chooseGlass(it) }
+
     SubHead("PDF-Ansicht")
                 PdfFit.entries.forEach { m ->
                     RadioRow(if (m == PdfFit.Height) "Höhe füllen" else "Ganze Seite zeigen (Standard)", settings.pdfFit == m) { settings.choosePdfFit(m) }
@@ -326,7 +329,6 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                         androidx.compose.material3.FilterChip(settings.listMode == i, { settings.chooseListMode(i) }, { Text(n) })
                     }
                 }
-                SwitchRow("Milchglas-Effekt", "Halbtransparente Leisten und Schalter mit hellem Rand", settings.glass) { settings.chooseGlass(it) }
                 SwitchRow("Ordnergröße anzeigen", "Wird im Hintergrund berechnet", settings.folderSizes) { settings.chooseFolderSizes(it) }
                 SwitchRow("Wischgesten in der Liste", "Nach rechts auswählen, nach links teilen. Verhindert das Wischen zwischen den zwei Ordner-Seiten auf einer Zeile.", settings.swipeActions) { settings.chooseSwipe(it) }
                 Row(Modifier.fillMaxWidth().clickable { state.showHidden = !state.showHidden }

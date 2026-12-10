@@ -236,7 +236,7 @@ private fun FormFieldView(wd: FormWidget, values: SnapshotStateMap<String, Strin
 
 /** Bottom-right: font controls for the focused text field (above the keyboard) and the save button. */
 @Composable
-fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> Unit) {
+fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onSave: () -> Unit) {
     val f = style.focused
     androidx.compose.foundation.layout.Column(
         modifier.androidx_imePadding().padding(12.dp),
@@ -244,21 +244,20 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> 
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
         if (dirty || style.touched) {
-            val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+            // same look as the page number: tinted glass in the page's foreground colour, as a rounded square
+            val fg = if (tint == androidx.compose.ui.graphics.Color.Unspecified) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else tint
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
             androidx.compose.material3.Surface(
-                onSave, Modifier.glass(shape, accent.copy(alpha = 0.88f), accent),
-                shape = shape, color = androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary,
+                onSave, Modifier.glass(shape, fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f)),
+                shape = shape, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = fg,
             ) {
-                // no shadow (it showed through the glass as a dark rim); icon and text centred on one line
-                androidx.compose.foundation.layout.Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                androidx.compose.foundation.layout.Column(
+                    Modifier.size(width = 84.dp, height = 68.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                 ) {
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null, Modifier.size(20.dp))
-                    Text("Speichern", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null, Modifier.size(24.dp))
+                    Text("Speichern", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 }
             }
         }
