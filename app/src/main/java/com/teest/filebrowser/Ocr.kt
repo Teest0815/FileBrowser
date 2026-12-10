@@ -96,7 +96,7 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float, lift: Float = 0.0
             for (ln in lines) androidx.compose.runtime.key(ln) { // keyed by word, so a selection survives words coming and going
                 val lw = (ln.r - ln.l) * wPx
                 val lh = (ln.b - ln.t) * hPx
-                if (!(lw >= 1f && lh >= 2f) || lw.isNaN() || lh.isNaN()) return@key
+                if (lw >= 1f && lh >= 2f && !lw.isNaN() && !lh.isNaN()) {
                 // width of the word at a fixed reference size (measured once); the font size is then chosen so the word
                 // is exactly as wide as in the page. No transforms, which the selection handles cannot follow.
                 val ref = remember(ln.text) {
@@ -113,6 +113,7 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float, lift: Float = 0.0
                         .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx - lh * lift).toInt()) }
                         .wrapContentWidth(Alignment.Start, unbounded = true),
                 )
+                }
             }
         }
     }
