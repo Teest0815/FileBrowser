@@ -246,13 +246,18 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, onSave: () -> 
             val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
             val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
             androidx.compose.material3.Surface(
-                onSave, Modifier.glass(shape, accent.copy(alpha = 0.62f), accent),
+                onSave, Modifier.glass(shape, accent.copy(alpha = 0.88f), accent),
                 shape = shape, color = androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary, shadowElevation = 4.dp,
+                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary,
             ) {
-                androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null)
-                    Text("Speichern", Modifier.padding(start = 6.dp))
+                // no shadow (it showed through the glass as a dark rim); icon and text centred on one line
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null, Modifier.size(20.dp))
+                    Text("Speichern", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
                 }
             }
         }

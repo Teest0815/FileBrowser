@@ -556,7 +556,7 @@ private fun PdfPageContent(
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2) multi = true
+                        if (pressed >= 2 && !multi) { multi = true; selKey++ } // pinching clears the selection (its handles cannot follow a zoom)
                         event.changes.firstOrNull()?.let {
                             if (!held && !multi && it.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis &&
                                 hypot(lastPos.x - down.position.x, lastPos.y - down.position.y) < slop) held = true
@@ -632,12 +632,24 @@ private fun PdfPageContent(
                 }
             }
         }
-        if (textLines.isNotEmpty()) androidx.compose.runtime.key(selKey) {
+        // only the words around the visible part are laid out (zoomed in that is a few dozen instead of the whole page)
+        val visKey by remember { androidx.compose.runtime.derivedStateOf {
+            val s = fit * scale; val dw = pw * s; val dh = ph * s
+            val left = w / 2f + offX - dw / 2f; val top = h / 2f + offY - dh / 2f
+            listOf(
+                kotlin.math.floor((-left) / dw * 16f).toInt() - 1, kotlin.math.ceil((w - left) / dw * 16f).toInt() + 1,
+                kotlin.math.floor((-top) / dh * 16f).toInt() - 1, kotlin.math.ceil((h - top) / dh * 16f).toInt() + 1,
+            )
+        } }
+        val shownLines = remember(textLines, visKey) {
+            textLines.filter { it.r * 16f >= visKey[0] && it.l * 16f <= visKey[1] && it.b * 16f >= visKey[2] && it.t * 16f <= visKey[3] }
+        }
+        if (shownLines.isNotEmpty()) androidx.compose.runtime.key(selKey) {
             PlacedTextOverlay(
-                textLines,
+                shownLines,
                 { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
                 pw * fit * ovScale, ph * fit * ovScale,
-                { scale / ovScale },
+                { scale / ovScale }, lift = 0.32f,
             )
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }

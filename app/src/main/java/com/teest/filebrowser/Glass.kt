@@ -1,5 +1,9 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.graphicsLayer
@@ -140,6 +144,8 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
     var alive by remember { mutableStateOf(false) }
     val prog = remember { androidx.compose.animation.core.Animatable(0f) }
     var topY by remember { mutableStateOf<Float?>(null) }
+    val mm = remember { MenuMetrics() }
+    var colH by remember { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(expanded) {
         if (expanded) { topY = null; alive = true; prog.animateTo(1f, tween(240)) }
         else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
@@ -152,28 +158,58 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
         scaleX = s; scaleY = s
         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 0f)
     }
-    topY?.let { y -> mod = mod.heightIn(max = with(dens) { (screenH - y - 16.dp.toPx()).coerceAtLeast(160.dp.toPx()).toDp() }) }
-    mod = mod.onGloballyPositioned { if (topY == null) topY = it.positionOnScreen().y }.glassMenu(shape, scheme.surfaceContainer)
+    // The menu is placed for its fully unfolded height: if that would not fit below the button, it starts higher up
+    // (instead of sliding up when "Weitere Optionen" opens), and anything beyond the screen scrolls.
+    val margin = with(dens) { 24.dp.toPx() }
+    val total = colH + (if (mm.moreShown) 0 else mm.moreH)
+    val shiftPx = topY?.let { y -> (y + total - (screenH - margin)).coerceIn(0f, (y - margin).coerceAtLeast(0f)) } ?: 0f
+    topY?.let { y -> mod = mod.heightIn(max = with(dens) { (screenH - (y - shiftPx) - margin).coerceAtLeast(160.dp.toPx()).toDp() }) }
+    mod = mod.onGloballyPositioned { if (topY == null) topY = it.positionOnScreen().y }
+        .onSizeChanged { colH = it.height }.glassMenu(shape, scheme.surfaceContainer)
     DropdownMenu(
         alive, onDismissRequest,
         modifier = mod,
+        offset = androidx.compose.ui.unit.DpOffset(0.dp, with(dens) { (-shiftPx).toDp() }),
         shape = shape, containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp, border = null,
     ) {
-        MaterialTheme(colorScheme = scheme) { Column { content() } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalMenuMetrics provides mm) {
+            MaterialTheme(colorScheme = scheme) { Column { content() } }
+        }
     }
 }
 
-/** "Weitere Optionen" row that unfolds the less common items; they fade in without resizing the menu window frame by frame. */
+/** Shared between a menu and its "Weitere Optionen" part, so the menu can be placed for its fully unfolded size. */
+class MenuMetrics {
+    var moreH by mutableIntStateOf(0)     // height of the folded-away items
+    var moreShown by mutableStateOf(false) // are they taking space right now
+}
+val LocalMenuMetrics = compositionLocalOf<MenuMetrics?> { null }
+
+/**
+ * "Weitere Optionen" row that unfolds the less common items. They are always composed (so the menu keeps the width of its widest
+ * item), but take no height until unfolded; then they fade in. The menu window is resized once, not frame by frame.
+ */
 @Composable
 fun MoreSection(content: @Composable () -> Unit) {
+    val mm = LocalMenuMetrics.current
     var more by remember { mutableStateOf(false) }
+    var space by remember { mutableStateOf(false) } // keeps the height until the fade-out has finished
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(more) {
+        if (more) { space = true; a.animateTo(1f, tween(240)) } else { a.animateTo(0f, tween(180)); space = false }
+    }
+    androidx.compose.runtime.SideEffect { mm?.moreShown = space }
     DropdownMenuItem(
         { Text(if (more) "Weniger" else "Weitere Optionen") }, { more = !more },
         trailingIcon = { Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
     )
-    AnimatedVisibility(
-        more,
-        enter = fadeIn(tween(240)) + slideInVertically(tween(240)) { -it / 5 },
-        exit = fadeOut(tween(170)) + androidx.compose.animation.slideOutVertically(tween(170)) { -it / 5 },
-    ) { Column { content() } }
+    Box(
+        Modifier
+            .layout { m, c ->
+                val p = m.measure(c)
+                layout(p.width, if (space) p.height else 0) { p.place(0, 0) }
+            }
+            .clipToBounds()
+            .graphicsLayer { alpha = a.value; translationY = -(1f - a.value) * size.height / 6f }
+    ) { Column(Modifier.onSizeChanged { mm?.moreH = it.height }) { content() } }
 }

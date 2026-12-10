@@ -84,7 +84,7 @@ fun pdfLines(pt: PageText): List<TextLine> {
  * system selection (long press, handles, copy bar) works on it. The size is given in px.
  */
 @Composable
-fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
+fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float, lift: Float = 0.08f) {
     if (lines.isEmpty() || wPx <= 0f || hPx <= 0f) return
     val d = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -110,7 +110,7 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
                         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None)),
                     softWrap = false, maxLines = 1,
                     modifier = Modifier
-                        .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx - lh * 0.08f).toInt()) }
+                        .offset { IntOffset((ln.l * wPx).toInt(), (ln.t * hPx - lh * lift).toInt()) }
                         .wrapContentWidth(Alignment.Start, unbounded = true),
                 )
             }
@@ -124,11 +124,11 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float) {
  * (A scaling graphicsLayer would move the system's selection handles to wrong places, so the size is really changed.)
  */
 @Composable
-fun PlacedTextOverlay(lines: List<TextLine>, left: () -> Float, top: () -> Float, wPx: Float, hPx: Float, extraScale: () -> Float = { 1f }) {
+fun PlacedTextOverlay(lines: List<TextLine>, left: () -> Float, top: () -> Float, wPx: Float, hPx: Float, extraScale: () -> Float = { 1f }, lift: Float = 0.08f) {
     if (lines.isEmpty() || wPx <= 0f || hPx <= 0f) return
     val d = LocalDensity.current
     Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(left().toInt(), top().toInt()) }
         .graphicsLayer { val k = extraScale(); scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }.size(with(d) { wPx.toDp() }, with(d) { hPx.toDp() })) {
-        TextOverlay(lines, wPx, hPx)
+        TextOverlay(lines, wPx, hPx, lift)
     }
 }

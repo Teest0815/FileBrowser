@@ -116,6 +116,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         val keys = listOf("pins", "cats", "quick", "recent")
         val order = state.settings.homeOrder.split(',').filter { it in keys }.let { o -> o + keys.filter { it !in o } }
         val hidden = state.settings.homeHidden.split(',').toSet()
+        val idle = !state.homeList.isScrollInProgress && !ThumbDrag.active
         ThumbLazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(bottom = 48.dp),
             active = { state.homeList.canScrollBackward && state.homeList.firstVisibleItemIndex > 0 }) {
             items(state.volumes, key = { "vol:" + it.root.path }) { v ->
@@ -130,7 +131,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                         if (pinned.isNotEmpty()) {
                             item(key = "h:pins") { SectionTitle("Angepinnt") }
                             items(pinned, key = { "pin:" + it.path }) { f ->
-                                FileRow(f, state, modifier = Modifier.animateItem(), onClick = {
+                                FileRow(f, state, modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (idle) androidx.compose.animation.core.spring(stiffness = 400f) else null), onClick = {
                                     if (f.isDirectory) { state.dir = f; state.tab = 1 }
                                     else openFile(ctx, state, recents, f, listOf(f))
                                 })
@@ -193,7 +194,7 @@ fun HomeScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
                             }
                         } else {
                             items(recent, key = { "recent:" + it.path }) { f ->
-                                FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier.animateItem())
+                                FileRow(f, state, onClick = { openFile(ctx, state, recents, f, recent) }, modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (idle) androidx.compose.animation.core.spring(stiffness = 400f) else null))
                             }
                         }
                     }
