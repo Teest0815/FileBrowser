@@ -244,20 +244,15 @@ fun FormBar(style: FormStyle, dirty: Boolean, modifier: Modifier, tint: androidx
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
         if (dirty || style.touched) {
-            // same look as the page number: tinted glass in the page's foreground colour, as a rounded square
+            // same look as the page number (blurred tinted glass in the page's foreground colour), a square with only the symbol
             val fg = if (tint == androidx.compose.ui.graphics.Color.Unspecified) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else tint
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
             androidx.compose.material3.Surface(
-                onSave, Modifier.glass(shape, fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f)),
+                onSave, Modifier.size(56.dp).glass(shape, fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f), blur = true),
                 shape = shape, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = fg,
             ) {
-                androidx.compose.foundation.layout.Column(
-                    Modifier.size(width = 84.dp, height = 68.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                ) {
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, null, Modifier.size(24.dp))
-                    Text("Speichern", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Save, "Speichern", Modifier.size(26.dp))
                 }
             }
         }

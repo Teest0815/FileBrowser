@@ -264,6 +264,7 @@ fun PdfViewer(state: AppState, file: File) {
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 
     var night by remember { mutableStateOf(state.settings.pdfNight) }
+    val backdrop = rememberGlassBackdrop() // what the page number and the save button blur
     var docBg by remember { mutableStateOf<Color?>(null) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
@@ -355,7 +356,7 @@ fun PdfViewer(state: AppState, file: File) {
                     (if (bg.luminance() > 0.5f) Color(0xFF263238) else Color(0xFFEEEEEE)) else accent
                 androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalPdfNight provides night, LocalThumbColor provides thumbColor) {
                 PagerScrollThumb(pager) {
-                VerticalPager(pager, Modifier.fillMaxSize(), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
+                VerticalPager(pager, Modifier.fillMaxSize().glassSource(backdrop), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
                           hits = pageHits, activeHit = hitIdx, form = if (hasFormFields) formValues else null, onFormEdit = { formDirty = true },
@@ -363,7 +364,7 @@ fun PdfViewer(state: AppState, file: File) {
                   }
                 }
                 }
-                if (hasFormFields || edit.items.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle) {
+                if (hasFormFields || edit.items.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalGlassBackdrop provides backdrop) {
                     FormBar(formStyle, formDirty || edit.dirty, Modifier.align(Alignment.BottomEnd).padding(bottom = if (editMode) 120.dp else 0.dp), fg) { saveFormNow() }
                 }
                 if (editMode) PdfEditBar(edit, { editMode = false; edit.pen = null; edit.pending = null; edit.selected = -1 },
@@ -374,11 +375,11 @@ fun PdfViewer(state: AppState, file: File) {
                     statusError = hits.isEmpty() && searched, busy = searching, canNavigate = hits.isNotEmpty(),
                     onPrev = { goHit(hitIdx - 1) }, onNext = { goHit(hitIdx + 1) }, onClose = { closeSearch() },
                 )
-                if (pageCount > 1) {
+                if (pageCount > 1) androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
                     Surface(
                         // while editing, the edit bar sits at the bottom, so the page number moves to the top
                         Modifier.align(if (editMode) Alignment.TopCenter else Alignment.BottomCenter).padding(16.dp)
-                            .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f)),
+                            .glass(RoundedCornerShape(50), fg.copy(alpha = 0.16f), fg.copy(alpha = 0.14f), blur = true),
                         shape = RoundedCornerShape(50),
                         color = Color.Transparent,
                     ) {

@@ -109,10 +109,10 @@ private fun Modifier.backdropBlur(shape: Shape): Modifier {
  * Setting off = plain [solid]. (Menus additionally blur what is behind them, see [AppMenu].)
  */
 @Composable
-fun Modifier.glass(shape: Shape, glass: Color, solid: Color): Modifier {
+fun Modifier.glass(shape: Shape, glass: Color, solid: Color, blur: Boolean = false): Modifier {
     if (LocalSettings.current?.glass == false) return this.background(solid, shape)
-    // no backdrop blur here on purpose: recording the page behind every frame makes zooming and scrolling lag
-    return this.background(glass, shape)
+    // blur = true needs a [LocalGlassBackdrop] (the content behind); without one, or before Android 12, it stays translucent
+    return (if (blur) this.backdropBlur(shape) else this).background(glass, shape)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)), shape)
         .border(0.6.dp, Color.White.copy(alpha = 0.24f), shape)
 }
