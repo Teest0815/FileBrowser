@@ -164,7 +164,7 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
                     val tp = textPositions.getOrNull(minOf(k, textPositions.size - 1))
                     rects.add(if (tp == null || w <= 0f || h <= 0f) null else {
                         val x = tp.xDirAdj; val y = tp.yDirAdj; val hh = tp.heightDir
-                        floatArrayOf(x / w, (y - hh) / h, (x + tp.widthDirAdj) / w, (y + hh * 0.2f) / h)
+                        floatArrayOf(x / w, (y - hh * 1.15f) / h, (x + tp.widthDirAdj) / w, (y + hh * 0.3f) / h)
                     })
                 }
             }
@@ -480,10 +480,6 @@ private fun PdfPageContent(
         if (b != null && isCurrent) onBg(withContext(Dispatchers.Default) { edgeColor(b) })
     }
 
-    // the invisible text layer is rebuilt at the new size only when the zoom has settled; while pinching it is scaled cheaply
-    var ovScale by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(scale) { delay(160); ovScale = scale }
-
     fun applyTransform(zoom: Float, pan: Offset, centroid: Offset) {
         val old = scale
         val ns = (old * zoom).coerceIn(1f, MAX_ZOOM)
@@ -556,7 +552,7 @@ private fun PdfPageContent(
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 && !multi) { multi = true; selKey++ } // pinching clears the selection (its handles cannot follow a zoom)
+                        if (pressed >= 2) multi = true
                         event.changes.firstOrNull()?.let {
                             if (!held && !multi && it.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis &&
                                 hypot(lastPos.x - down.position.x, lastPos.y - down.position.y) < slop) held = true
@@ -648,8 +644,8 @@ private fun PdfPageContent(
             PlacedTextOverlay(
                 shownLines,
                 { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
-                pw * fit * ovScale, ph * fit * ovScale,
-                { scale / ovScale }, lift = 0.32f,
+                pw * fit * scale, ph * fit * scale,
+                lift = 0.32f,
             )
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }

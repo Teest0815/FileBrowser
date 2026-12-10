@@ -145,9 +145,14 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
     val prog = remember { androidx.compose.animation.core.Animatable(0f) }
     var topY by remember { mutableStateOf<Float?>(null) }
     val mm = remember { MenuMetrics() }
-    var colH by remember { mutableIntStateOf(0) }
+    var fullH by remember { mutableIntStateOf(0) } // height with the "Weitere Optionen" part unfolded (measured at layout time, so it never jumps)
     androidx.compose.runtime.LaunchedEffect(expanded) {
-        if (expanded) { topY = null; alive = true; prog.animateTo(1f, tween(240)) }
+        if (expanded) {
+            topY = null; alive = true
+            // stay invisible for a few frames until position and size are known, so the menu appears where it will stay
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            prog.animateTo(1f, tween(240))
+        }
         else if (alive) { prog.animateTo(0f, tween(200)); alive = false }
     }
     val dens = androidx.compose.ui.platform.LocalDensity.current
@@ -160,12 +165,11 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
     }
     // The menu is placed for its fully unfolded height: if that would not fit below the button, it starts higher up
     // (instead of sliding up when "Weitere Optionen" opens), and anything beyond the screen scrolls.
-    val margin = with(dens) { 24.dp.toPx() }
-    val total = colH + (if (mm.moreShown) 0 else mm.moreH)
-    val shiftPx = topY?.let { y -> (y + total - (screenH - margin)).coerceIn(0f, (y - margin).coerceAtLeast(0f)) } ?: 0f
+    val margin = with(dens) { 64.dp.toPx() } // the popup positioner itself keeps 48dp to the screen edges
+    val shiftPx = topY?.let { y -> (y + fullH - (screenH - margin)).coerceIn(0f, (y - with(dens) { 48.dp.toPx() }).coerceAtLeast(0f)) } ?: 0f
     topY?.let { y -> mod = mod.heightIn(max = with(dens) { (screenH - (y - shiftPx) - margin).coerceAtLeast(160.dp.toPx()).toDp() }) }
     mod = mod.onGloballyPositioned { if (topY == null) topY = it.positionOnScreen().y }
-        .onSizeChanged { colH = it.height }.glassMenu(shape, scheme.surfaceContainer)
+        .onSizeChanged { fullH = it.height + (if (mm.moreShown) 0 else mm.moreH) }.glassMenu(shape, scheme.surfaceContainer)
     DropdownMenu(
         alive, onDismissRequest,
         modifier = mod,
