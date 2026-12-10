@@ -1,5 +1,7 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.padding
