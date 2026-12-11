@@ -261,6 +261,14 @@ fun Modifier.bleedTop(inset: androidx.compose.ui.unit.Dp): Modifier = this.layou
     layout(p.width, (p.height - px).coerceAtLeast(0)) { p.place(0, -px) }
 }
 
+/** Content that reaches up under the glass top bar and is what the bar (and glass elements below it) blur. */
+@Composable
+fun Modifier.underBar(): Modifier {
+    val m = this.bleedTop(LocalBarInset.current)
+    val b = LocalBarGlass.current
+    return if (b != null) m.glassSource(b) else m
+}
+
 /**
  * Top bar in glass: the blurred content behind it (Android 12+) under a thin tint, with the bottom edge turning more opaque,
  * like the rim of a menu. Plain tint without blur support; plain opaque with the glass setting off.
@@ -290,6 +298,7 @@ fun GlassScaffold(
 ) {
     val backdrop = rememberGlassBackdrop()
     var barH by remember { mutableIntStateOf(0) }
+    var ready by remember { mutableStateOf(false) } // content is laid out only once the bar's height is known (no resize flicker)
     val dens = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.material3.Scaffold(containerColor = containerColor, bottomBar = bottomBar) { pad ->
         val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
@@ -298,10 +307,12 @@ fun GlassScaffold(
             start = pad.calculateStartPadding(dir), top = top, end = pad.calculateEndPadding(dir), bottom = pad.calculateBottomPadding(),
         )
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().glassSource(backdrop)) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides with(dens) { (barH - 0).toDp() }) { content(inner) }
+            Box(Modifier.fillMaxSize()) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides with(dens) { barH.toDp() }, LocalBarGlass provides backdrop) {
+                    if (ready) content(inner)
+                }
             }
-            Box(Modifier.align(androidx.compose.ui.Alignment.TopStart).onSizeChanged { barH = it.height }) {
+            Box(Modifier.align(androidx.compose.ui.Alignment.TopStart).onSizeChanged { barH = it.height; ready = true }) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalBarGlass provides backdrop) { topBar() }
             }
         }

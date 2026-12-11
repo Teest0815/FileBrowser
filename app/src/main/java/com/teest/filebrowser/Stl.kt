@@ -1,5 +1,11 @@
 package com.teest.filebrowser
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
@@ -292,18 +298,39 @@ fun StlViewer(state: AppState, file: File) {
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> {
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
+                    val inset = LocalBarInset.current
+                    val rootGlass = LocalGlassBackdrop.current
+                    val menuOpen = (rootGlass?.users ?: 0) > 0
+                    var glView by remember { mutableStateOf<StlGlView?>(null) }
+                    var snap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                    androidx.compose.runtime.LaunchedEffect(menuOpen) {
+                        val v = glView
+                        if (!menuOpen) { snap = null }
+                        else if (v != null && v.width > 0 && v.height > 0 && android.os.Build.VERSION.SDK_INT >= 26) {
+                            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+                            val ok = kotlin.coroutines.suspendCoroutine<Boolean> { cont ->
+                                runCatching {
+                                    android.view.PixelCopy.request(v, bmp, { r -> cont.resumeWith(Result.success(r == android.view.PixelCopy.SUCCESS)) },
+                                        android.os.Handler(android.os.Looper.getMainLooper()))
+                                }.onFailure { cont.resumeWith(Result.success(false)) }
+                            }
+                            if (ok) snap = bmp.asImageBitmap()
+                        }
+                    }
                     AndroidView(
                         factory = { c ->
                             StlGlView(c, model, bgInt).also { v ->
+                                glView = v
                                 lifecycle.addObserver(LifecycleEventObserver { _, e ->
                                     if (e == Lifecycle.Event.ON_PAUSE) v.onPause()
                                     if (e == Lifecycle.Event.ON_RESUME) v.onResume()
                                 })
                             }
                         },
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().bleedTop(inset),
                         onRelease = { it.onPause() },
                     )
+                    snap?.let { Image(it, null, Modifier.fillMaxSize().bleedTop(inset)) }
                     Surface(
                         Modifier.align(Alignment.BottomStart).padding(12.dp),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),

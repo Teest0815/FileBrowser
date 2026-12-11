@@ -173,7 +173,7 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.padding(pad).fillMaxSize()) { p ->
+        HorizontalPager(pager, Modifier.padding(pad).fillMaxSize().underBar()) { p ->
             ZoomableImage(files[p], turns[p] ?: 0, versions[p] ?: 0)
         }
     }
@@ -412,7 +412,7 @@ fun TextViewer(state: AppState, file: File) {
                     fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.4f).sp,
                     color = MaterialTheme.colorScheme.onBackground)
                 ScrollStateThumb(vscroll) {
-                Row(Modifier.fillMaxSize().verticalScroll(vscroll).padding(vertical = 12.dp)) {
+                Row(Modifier.fillMaxSize().underBar().verticalScroll(vscroll).padding(top = 12.dp + LocalBarInset.current, bottom = 12.dp)) {
                     if (state.settings.lineNumbers) Text(gutter, Modifier.padding(horizontal = 8.dp), style = style.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.End)) else Spacer(Modifier.width(12.dp))

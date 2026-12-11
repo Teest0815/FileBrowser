@@ -367,7 +367,7 @@ fun PdfViewer(state: AppState, file: File) {
                 val glassSolid = fg.copy(alpha = 0.14f).compositeOver(bg)
                 androidx.compose.runtime.CompositionLocalProvider(LocalFormStyle provides formStyle, LocalPdfNight provides night, LocalThumbColor provides thumbColor) {
                 PagerScrollThumb(pager) {
-                VerticalPager(pager, Modifier.fillMaxSize().bleedTop(LocalBarInset.current),
+                VerticalPager(pager, Modifier.fillMaxSize().underBar(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(top = LocalBarInset.current), key = { it }, userScrollEnabled = !(editMode && edit.pen != null)) { index ->
                       val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                       PdfZoomPage(holder, index, fit, isCurrent = pager.currentPage == index,
