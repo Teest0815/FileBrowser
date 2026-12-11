@@ -286,7 +286,7 @@ fun StlViewer(state: AppState, file: File) {
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bgInt = if (dark) 0x14181D else 0xEEF1F6
-    GlassScaffold(
+    androidx.compose.material3.Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) { ViewerMenu(state, file) }
@@ -301,15 +301,11 @@ fun StlViewer(state: AppState, file: File) {
                     Modifier.align(Alignment.Center).padding(24.dp))
                 else -> {
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
-                    val inset = LocalBarInset.current
-                    val insetPx = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
                     val rootGlass = LocalGlassBackdrop.current
                     val menuOpen = (rootGlass?.users ?: 0) > 0
                     var glView by remember { mutableStateOf<StlGlView?>(null) }
                     var snap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }   // whole view, while a menu is open
-                    var strip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }  // small picture of the part under the top bar
-                    // A GL surface is not part of what Compose records for blurring, so pictures of it are taken: a small, frequent one of the
-                    // strip under the top bar, and a full one while a menu is open.
+                    // A GL surface is not part of what Compose records for blurring, so while a menu is open a picture of it is shown instead.
                     suspend fun grab(v: StlGlView, w: Int, h: Int, scale: Int): androidx.compose.ui.graphics.ImageBitmap? {
                         if (android.os.Build.VERSION.SDK_INT < 26 || v.width <= 0 || w <= 0 || h <= 0) return null
                         val bmp = Bitmap.createBitmap((w / scale).coerceAtLeast(1), (h / scale).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -327,14 +323,7 @@ fun StlViewer(state: AppState, file: File) {
                         if (!menuOpen) snap = null
                         else if (v != null) snap = grab(v, v.width, v.height, 1)
                     }
-                    androidx.compose.runtime.LaunchedEffect(glView, insetPx, menuOpen) {
-                        val v = glView ?: return@LaunchedEffect
-                        while (isActive && !menuOpen && insetPx > 2) {
-                            grab(v, v.width, insetPx, 4)?.let { strip = it }
-                            kotlinx.coroutines.delay(120)
-                        }
-                    }
-                    Box(Modifier.fillMaxSize().underBar()) {
+                    Box(Modifier.fillMaxSize()) {
                         AndroidView(
                             factory = { c ->
                                 StlGlView(c, model, bgInt).also { v ->
@@ -348,7 +337,6 @@ fun StlViewer(state: AppState, file: File) {
                             modifier = Modifier.fillMaxSize(),
                             onRelease = { it.onPause() },
                         )
-                        strip?.let { Image(it, null, Modifier.fillMaxWidth().height(inset).align(Alignment.TopStart), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds) }
                         snap?.let { Image(it, null, Modifier.fillMaxSize()) }
                     }
                     Surface(
