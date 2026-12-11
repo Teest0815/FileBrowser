@@ -92,7 +92,7 @@ fun Modifier.glassSource(b: GlassBackdrop): Modifier = this
 
 /** Draws a blurred copy of the backdrop inside this element (Android 12+ and a backdrop provided; otherwise nothing). */
 @Composable
-private fun Modifier.backdropBlur(shape: Shape, b: GlassBackdrop? = LocalGlassBackdrop.current): Modifier {
+private fun Modifier.backdropBlur(shape: Shape, b: GlassBackdrop? = LocalGlassBackdrop.current, fill: Color = Color.Unspecified): Modifier {
     if (b == null || Build.VERSION.SDK_INT < 31) return this
     DisposableEffect(b) { b.users++; onDispose { b.users-- } }
     val blur = rememberGraphicsLayer()
@@ -100,6 +100,8 @@ private fun Modifier.backdropBlur(shape: Shape, b: GlassBackdrop? = LocalGlassBa
     var pos by remember { mutableStateOf(Offset.Zero) }
     return this.onGloballyPositioned { pos = it.positionOnScreen() }.clip(shape).drawBehind {
         blur.record(size = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
+            // the recorded content has no background of its own; without a fill the blurred copy is see-through and the sharp content shows below it
+            if (fill != Color.Unspecified) drawRect(fill)
             translate(b.origin.x - pos.x, b.origin.y - pos.y) { drawLayer(b.layer) }
         }
         drawLayer(blur)
@@ -276,7 +278,7 @@ fun Modifier.underBar(): Modifier {
 @Composable
 fun Modifier.glassBar(b: GlassBackdrop, base: Color): Modifier {
     val blurred = Build.VERSION.SDK_INT >= 31
-    return this.backdropBlur(androidx.compose.ui.graphics.RectangleShape, b).drawBehind {
+    return this.backdropBlur(androidx.compose.ui.graphics.RectangleShape, b, base.copy(alpha = 1f)).drawBehind {
         drawRect(base.copy(alpha = if (blurred) 0.5f else 0.82f))
         val e = 22.dp.toPx().coerceAtMost(size.height / 2f)
         drawRect(Brush.verticalGradient(listOf(Color.Transparent, base.copy(alpha = 0.95f)), startY = size.height - e, endY = size.height),

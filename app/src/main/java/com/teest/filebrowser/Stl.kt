@@ -1,5 +1,8 @@
 package com.teest.filebrowser
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -299,38 +302,55 @@ fun StlViewer(state: AppState, file: File) {
                 else -> {
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     val inset = LocalBarInset.current
+                    val insetPx = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
                     val rootGlass = LocalGlassBackdrop.current
                     val menuOpen = (rootGlass?.users ?: 0) > 0
                     var glView by remember { mutableStateOf<StlGlView?>(null) }
-                    var snap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                    androidx.compose.runtime.LaunchedEffect(menuOpen) {
+                    var snap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }   // whole view, while a menu is open
+                    var strip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }  // small picture of the part under the top bar
+                    // A GL surface is not part of what Compose records for blurring, so pictures of it are taken: a small, frequent one of the
+                    // strip under the top bar, and a full one while a menu is open.
+                    suspend fun grab(v: StlGlView, w: Int, h: Int, scale: Int): androidx.compose.ui.graphics.ImageBitmap? {
+                        if (android.os.Build.VERSION.SDK_INT < 26 || v.width <= 0 || w <= 0 || h <= 0) return null
+                        val bmp = Bitmap.createBitmap((w / scale).coerceAtLeast(1), (h / scale).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                        val ok = kotlin.coroutines.suspendCoroutine<Boolean> { cont ->
+                            runCatching {
+                                android.view.PixelCopy.request(v, android.graphics.Rect(0, 0, w, h), bmp,
+                                    { r -> cont.resumeWith(Result.success(r == android.view.PixelCopy.SUCCESS)) },
+                                    android.os.Handler(android.os.Looper.getMainLooper()))
+                            }.onFailure { cont.resumeWith(Result.success(false)) }
+                        }
+                        return if (ok) bmp.asImageBitmap() else null
+                    }
+                    androidx.compose.runtime.LaunchedEffect(menuOpen, glView) {
                         val v = glView
-                        if (!menuOpen) { snap = null }
-                        else if (v != null && v.width > 0 && v.height > 0 && android.os.Build.VERSION.SDK_INT >= 26) {
-                            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-                            val ok = kotlin.coroutines.suspendCoroutine<Boolean> { cont ->
-                                runCatching {
-                                    android.view.PixelCopy.request(v, bmp, { r -> cont.resumeWith(Result.success(r == android.view.PixelCopy.SUCCESS)) },
-                                        android.os.Handler(android.os.Looper.getMainLooper()))
-                                }.onFailure { cont.resumeWith(Result.success(false)) }
-                            }
-                            if (ok) snap = bmp.asImageBitmap()
+                        if (!menuOpen) snap = null
+                        else if (v != null) snap = grab(v, v.width, v.height, 1)
+                    }
+                    androidx.compose.runtime.LaunchedEffect(glView, insetPx, menuOpen) {
+                        val v = glView ?: return@LaunchedEffect
+                        while (isActive && !menuOpen && insetPx > 2) {
+                            grab(v, v.width, insetPx, 4)?.let { strip = it }
+                            kotlinx.coroutines.delay(120)
                         }
                     }
-                    AndroidView(
-                        factory = { c ->
-                            StlGlView(c, model, bgInt).also { v ->
-                                glView = v
-                                lifecycle.addObserver(LifecycleEventObserver { _, e ->
-                                    if (e == Lifecycle.Event.ON_PAUSE) v.onPause()
-                                    if (e == Lifecycle.Event.ON_RESUME) v.onResume()
-                                })
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize().bleedTop(inset),
-                        onRelease = { it.onPause() },
-                    )
-                    snap?.let { Image(it, null, Modifier.fillMaxSize().bleedTop(inset)) }
+                    Box(Modifier.fillMaxSize().underBar()) {
+                        AndroidView(
+                            factory = { c ->
+                                StlGlView(c, model, bgInt).also { v ->
+                                    glView = v
+                                    lifecycle.addObserver(LifecycleEventObserver { _, e ->
+                                        if (e == Lifecycle.Event.ON_PAUSE) v.onPause()
+                                        if (e == Lifecycle.Event.ON_RESUME) v.onResume()
+                                    })
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            onRelease = { it.onPause() },
+                        )
+                        strip?.let { Image(it, null, Modifier.fillMaxWidth().height(inset).align(Alignment.TopStart), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds) }
+                        snap?.let { Image(it, null, Modifier.fillMaxSize()) }
+                    }
                     Surface(
                         Modifier.align(Alignment.BottomStart).padding(12.dp),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
