@@ -178,6 +178,7 @@ fun ScrollThumbBox(
     var shown by remember { mutableStateOf(false) }
     var fast by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
+    var dragFrac by remember { mutableStateOf(0f) }
     val seek by rememberUpdatedState(onSeek)
     val can0 by rememberUpdatedState(canScroll)
     val act by rememberUpdatedState(active)
@@ -211,7 +212,8 @@ fun ScrollThumbBox(
                 fun at(y: Float) {
                     val track = boxH - 2 * padPx
                     val th = max(minThumb, vp(track) * track).coerceAtMost(track)
-                    seek(((y - padPx - th / 2f) / (track - th).coerceAtLeast(1f)).coerceIn(0f, 1f))
+                    val f = ((y - padPx - th / 2f) / (track - th).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    dragFrac = f; seek(f)
                 }
                 at(down.position.y)
                 do {
@@ -229,7 +231,7 @@ fun ScrollThumbBox(
             val th = max(minThumb, vp(track) * track).coerceAtMost(track)
             Box(
                 Modifier.align(Alignment.TopEnd)
-                    .offset { IntOffset(-4.dp.roundToPx(), (padPx + prog().coerceIn(0f, 1f) * (track - th)).roundToInt()) }
+                    .offset { IntOffset(-4.dp.roundToPx(), (padPx + (if (dragging) dragFrac else prog()).coerceIn(0f, 1f) * (track - th)).roundToInt()) }
                     .width(width).height(with(androidx.compose.ui.platform.LocalDensity.current) { th.toDp() })
                     .alpha(alpha)
                     .background(thumbColor.copy(alpha = if (dragging) 0.95f else 0.6f), RoundedCornerShape(50)),
@@ -244,43 +246,55 @@ fun LazyScrollThumb(
     startIndex: () -> Int = { 0 }, content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    // The bar only covers the items from startIndex on (the home screen starts it at "Zuletzt geöffnet"), because the
-    // items before it have very different heights and would make the bar jump. Its length comes from the average
-    // height of the visible items of that range, not from how many are partly visible.
-    fun count() = (state.layoutInfo.totalItemsCount - startIndex()).coerceAtLeast(0)
-    fun avgItem(): Float {
-        val st = startIndex()
-        val v = state.layoutInfo.visibleItemsInfo.filter { it.index >= st }
-        return if (v.isEmpty()) 1f else (v.sumOf { it.size } / v.size.toFloat()).coerceAtLeast(1f)
-    }
-    fun visibleCount(): Float {
+    // The bar only covers the items from startIndex on (the home screen starts it at "Zuletzt geöffnet"). Items can have very
+    // different heights (home screen), so every height that was ever seen is remembered; items not seen yet count with the
+    // average of the known ones. That keeps length and position of the bar stable while scrolling and dragging.
+    val cache = remember(state) { object { var sizes = IntArray(0) } }
+    class Est(val total: Float, val above: Float, val vp: Float, val avg: Float)
+    fun est(): Est {
         val info = state.layoutInfo
+        val n = info.totalItemsCount
+        if (cache.sizes.size != n) cache.sizes = IntArray(n)
+        val arr = cache.sizes
+        val vis = info.visibleItemsInfo
+        for (v in vis) if (v.index < n) arr[v.index] = v.size
+        val st = startIndex().coerceIn(0, n)
+        var ks = 0L; var kc = 0
+        for (i in st until n) { val z = arr[i]; if (z > 0) { ks += z; kc++ } }
+        val avg = if (kc == 0) 1f else ks.toFloat() / kc
+        val total = ks + (n - st - kc) * avg
+        val first = vis.firstOrNull()
+        var above = 0f
+        if (first != null && first.index >= st) {
+            for (i in st until first.index) { val z = arr[i]; above += if (z > 0) z.toFloat() else avg }
+            above += state.firstVisibleItemScrollOffset
+        }
         val vp = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
-        return (vp / avgItem()).coerceAtLeast(1f)
+        return Est(total, above, vp, avg)
     }
     ScrollThumbBox(
         modifier,
         progress = {
-            val total = count()
-            val span = total - visibleCount()
-            if (total == 0 || span <= 0.01f) 0f else {
-                val st = startIndex()
-                val first = state.layoutInfo.visibleItemsInfo.firstOrNull()
-                val frac = if (first != null && first.size > 0) state.firstVisibleItemScrollOffset.toFloat() / first.size else 0f
-                ((state.firstVisibleItemIndex + frac - st) / span).coerceIn(0f, 1f)
-            }
+            val e = est(); val span = e.total - e.vp
+            if (span <= 1f) 0f else (e.above / span).coerceIn(0f, 1f)
         },
         viewport = { _ ->
-            val total = count()
-            if (total == 0) 1f else (visibleCount() / total).coerceIn(0.02f, 1f)
+            val e = est()
+            if (e.total <= 0f) 1f else (e.vp / e.total).coerceIn(0.02f, 1f)
         },
-        canScroll = { count() > visibleCount() + 0.01f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
+        canScroll = { val e = est(); e.total > e.vp + 1f && state.layoutInfo.visibleItemsInfo.isNotEmpty() },
         onSeek = { f ->
-            val span = count() - visibleCount()
-            val t = (startIndex() + f * span).coerceAtLeast(0f)
-            val idx = t.toInt()
-            val off = ((t - idx) * avgItem()).roundToInt() // pixel-exact, so dragging scrolls smoothly instead of item by item
-            scope.launch { state.scrollToItem(idx, off) }
+            val e = est()
+            val n = state.layoutInfo.totalItemsCount
+            var t = f * (e.total - e.vp).coerceAtLeast(0f)
+            var i = startIndex().coerceIn(0, n)
+            while (i < n - 1) {
+                val z = cache.sizes[i].let { if (it > 0) it.toFloat() else e.avg }
+                if (t < z) break
+                t -= z; i++
+            }
+            val off = t.roundToInt().coerceAtLeast(0) // pixel-exact, so dragging scrolls smoothly instead of item by item
+            scope.launch { state.scrollToItem(i, off) }
         },
         active = active,
         content = content,
