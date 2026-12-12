@@ -106,6 +106,11 @@ object MusicStore {
     private fun p(ctx: Context) = ctx.getSharedPreferences("music", Context.MODE_PRIVATE)
     private fun bump() { rev++ }
 
+    /** Whether the seek bar keeps its wave animation while Android's battery saver is on (default: off = straight line). */
+    private var waveSaver by mutableStateOf<Boolean?>(null)
+    fun waveInSaver(ctx: Context): Boolean = waveSaver ?: p(ctx).getBoolean("waveSaver", false).also { waveSaver = it }
+    fun setWaveInSaver(ctx: Context, on: Boolean) { waveSaver = on; p(ctx).edit().putBoolean("waveSaver", on).apply() }
+
     fun favorites(ctx: Context): Set<String> = p(ctx).getStringSet("fav", emptySet()) ?: emptySet()
     fun toggleFav(ctx: Context, path: String) {
         val s = favorites(ctx).toMutableSet()

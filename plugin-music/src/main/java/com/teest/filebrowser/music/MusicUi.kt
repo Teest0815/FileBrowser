@@ -252,46 +252,80 @@ fun rememberTint(path: String?): Tint {
 
 // ───────────────────────── wavy seek bar ─────────────────────────
 
+/** True while Android's battery saver is on. */
+@Composable
+fun rememberPowerSave(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pm = remember { ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager }
+    var saver by remember { mutableStateOf(pm.isPowerSaveMode) }
+    DisposableEffect(Unit) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: android.content.Intent?) { saver = pm.isPowerSaveMode }
+        }
+        val f = android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        if (android.os.Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED) else ctx.registerReceiver(r, f)
+        saver = pm.isPowerSaveMode
+        onDispose { runCatching { ctx.unregisterReceiver(r) } }
+    }
+    return saver
+}
+
 @Composable
 fun WavySeek(
     frac: Float, playing: Boolean, color: Color, track: Color,
     onChange: (Float) -> Unit, onCommit: (Float) -> Unit, modifier: Modifier = Modifier,
+    waveAllowed: Boolean = true,
 ) {
-    val t by rememberInfiniteTransition(label = "wave").animateFloat(
+    // Without the wave (battery saver) the played part is a straight line and nothing animates.
+    val t = if (waveAllowed) rememberInfiniteTransition(label = "wave").animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "phase",
-    )
-    val ampDp by animateDpAsState(if (playing) 4.dp else 0.dp, tween(400), label = "amp")
+    ).value else 0f
+    val ampDp by animateDpAsState(if (playing && waveAllowed) 4.dp else 0.dp, tween(400), label = "amp")
     var dragging by remember { mutableStateOf(false) }
-    var width by remember { mutableFloatStateOf(1f) }
+    val inset = 8.dp // room at both ends so that the handle is never cut off
+    fun fracOf(x: Float, w: Float, ins: Float) = ((x - ins) / (w - 2 * ins).coerceAtLeast(1f)).coerceIn(0f, 1f)
     Canvas2(
         modifier.height(40.dp)
             .pointerInput(Unit) {
-                detectTapGestures { o -> val f = (o.x / size.width).coerceIn(0f, 1f); onChange(f); onCommit(f) }
+                val ins = inset.toPx()
+                detectTapGestures { o -> val f = fracOf(o.x, size.width.toFloat(), ins); onChange(f); onCommit(f) }
             }
             .pointerInput(Unit) {
+                val ins = inset.toPx()
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> dragging = true; onChange((o.x / size.width).coerceIn(0f, 1f)) },
-                    onHorizontalDrag = { c, _ -> c.consume(); onChange((c.position.x / size.width).coerceIn(0f, 1f)) },
+                    onDragStart = { o -> dragging = true; onChange(fracOf(o.x, size.width.toFloat(), ins)) },
+                    onHorizontalDrag = { c, _ -> c.consume(); onChange(fracOf(c.position.x, size.width.toFloat(), ins)) },
                     onDragEnd = { dragging = false; onCommit(-1f) },
                     onDragCancel = { dragging = false; onCommit(-1f) },
                 )
             },
     ) { w, h ->
-        width = w
         val cy = h / 2
-        val xe = w * frac.coerceIn(0f, 1f)
+        val ins = inset.toPx()
+        val x0 = ins
+        val xe = x0 + (w - 2 * ins) * frac.coerceIn(0f, 1f)
         val sw = 4.dp.toPx()
         val amp = ampDp.toPx()
-        val wl = 26.dp.toPx()
-        val path = Path()
-        var x = 0f
-        path.moveTo(0f, cy + amp * sin(t.toDouble()).toFloat())
-        while (x < xe) {
-            x = minOf(x + 3f, xe)
-            path.lineTo(x, cy + amp * sin((x / wl * 2 * PI + t).toDouble()).toFloat())
+        val wl = 44.dp.toPx()
+        val gap = 6.dp.toPx()
+        val xw = (xe - gap).coerceAtLeast(x0) // the played line stops a little before the handle
+        val taper = 14.dp.toPx()              // the wave flattens out towards the handle, so its end does not wobble
+        fun yAt(x: Float): Float {
+            val k = ((xw - x) / taper).coerceIn(0f, 1f)
+            return cy + amp * k * sin((x / wl * 2 * PI + t).toDouble()).toFloat()
         }
-        drawPath(path, color, style = Stroke(sw, cap = StrokeCap.Round))
-        if (xe < w - sw) drawLine(track, Offset(xe + 6.dp.toPx(), cy), Offset(w, cy), sw, StrokeCap.Round)
+        if (xw > x0) {
+            if (amp < 0.05f) drawLine(color, Offset(x0, cy), Offset(xw, cy), sw, StrokeCap.Round)
+            else {
+                val path = Path()
+                var x = x0
+                path.moveTo(x0, yAt(x0))
+                while (x < xw) { x = minOf(x + 3f, xw); path.lineTo(x, yAt(x)) }
+                drawPath(path, color, style = Stroke(sw, cap = StrokeCap.Round))
+            }
+        }
+        val xt = xe + gap
+        if (xt < w - ins) drawLine(track, Offset(xt, cy), Offset(w - ins, cy), sw, StrokeCap.Round)
         val thumbH = if (dragging) 28.dp.toPx() else 22.dp.toPx()
         drawLine(color, Offset(xe, cy - thumbH / 2), Offset(xe, cy + thumbH / 2), 5.dp.toPx(), StrokeCap.Round)
     }
@@ -618,6 +652,7 @@ fun NowPlayingScreen(nav: MusicNav) {
         }
     }
 
+    val powerSave = rememberPowerSave()
     val controls: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -637,6 +672,7 @@ fun NowPlayingScreen(nav: MusicNav) {
                 if (target != null && dur > 0) p.seekTo((target * dur).toLong())
                 seekFrac = null
             },
+            waveAllowed = !powerSave || MusicStore.waveInSaver(ctx),
         )
         Row(Modifier.fillMaxWidth()) {
             Text(fmtMs(((seekFrac ?: 0f).let { if (seekFrac != null) (it * dur).toLong() else pos.first })), style = MaterialTheme.typography.labelMedium, color = onBg.copy(alpha = 0.7f))
@@ -699,6 +735,10 @@ fun NowPlayingScreen(nav: MusicNav) {
                             leadingIcon = { Icon(Icons.Filled.Speed, null) })
                         DropdownMenuItem({ Text("Zur Playlist hinzufügen") }, { menu = false; dialog = "addlist" },
                             leadingIcon = { Icon(Icons.Filled.PlaylistAdd, null) })
+                        DropdownMenuItem(
+                            { Text(if (MusicStore.waveInSaver(ctx)) "Welle im Sparmodus: an" else "Welle im Sparmodus: aus") },
+                            { MusicStore.setWaveInSaver(ctx, !MusicStore.waveInSaver(ctx)) },
+                            leadingIcon = { Icon(Icons.Filled.Waves, null) })
                         DropdownMenuItem({ Text("Musikbibliothek") }, { menu = false; nav.closeNow() },
                             leadingIcon = { Icon(Icons.Filled.MusicNote, null) })
                         DropdownMenuItem({ Text("Wiedergabe beenden") }, {
