@@ -189,8 +189,14 @@ class AppState(ctx: Context, val settings: SettingsStore) {
 open class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Intent?>(null)
 
+    override fun onDestroy() {
+        if (isFinishing) PdfLock.clear(this) // unlocked PDF copies must not stay in the cache
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) PdfLock.clear(this) // leftovers of unlocked PDFs from an earlier run
         PluginManager.activity = this
         val settings = SettingsStore(this)
         enableEdgeToEdge()

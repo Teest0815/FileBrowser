@@ -260,7 +260,7 @@ private fun edgeColor(b: Bitmap): Color {
 val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
-fun PdfViewer(state: AppState, file: File) {
+fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
     val ctx = LocalContext.current
     val holder = remember(file) { runCatching { PdfHolder(ctx.applicationContext, file) }.getOrNull() }
     DisposableEffect(holder) { onDispose { holder?.close() } }
@@ -274,11 +274,11 @@ fun PdfViewer(state: AppState, file: File) {
             ?: if (night) Color(0xFF121212) else MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")
     val fg = if (bg.luminance() < 0.5f) Color.White else Color.Black
     var fit by remember { mutableStateOf(state.settings.pdfFit) }
-    val pager = rememberPagerState(initialPage = PdfMemory.lastPage(ctx, file).coerceIn(0, (pageCount - 1).coerceAtLeast(0))) { pageCount }
-    var bookmarks by remember(file) { mutableStateOf(PdfMemory.bookmarks(ctx, file)) }
+    val pager = rememberPagerState(initialPage = PdfMemory.lastPage(ctx, origin).coerceIn(0, (pageCount - 1).coerceAtLeast(0))) { pageCount }
+    var bookmarks by remember(file) { mutableStateOf(PdfMemory.bookmarks(ctx, origin)) }
     var indexOpen by remember { mutableStateOf(false) }
     // continue where you stopped reading
-    LaunchedEffect(pager.currentPage) { if (pageCount > 0) PdfMemory.setLastPage(ctx, file, pager.currentPage) }
+    LaunchedEffect(pager.currentPage) { if (pageCount > 0) PdfMemory.setLastPage(ctx, origin, pager.currentPage) }
     val vscope = rememberCoroutineScope()
     val formValues = remember(file) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     var formDirty by remember(file) { mutableStateOf(false) }
@@ -295,8 +295,8 @@ fun PdfViewer(state: AppState, file: File) {
     fun saveFormNow() {
         vscope.launch {
             val out = withContext(Dispatchers.IO) {
-                val dir = file.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
-                val t = uniqueFile(dir, file.nameWithoutExtension + (if (edit.items.isNotEmpty()) "_bearbeitet.pdf" else "_ausgefüllt.pdf"))
+                val dir = origin.parentFile?.takeIf { it.canWrite() } ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
+                val t = uniqueFile(dir, origin.nameWithoutExtension + (if (edit.items.isNotEmpty()) "_bearbeitet.pdf" else "_ausgefüllt.pdf"))
                 if (savePdfEdits(ctx, file, t, formValues.toMap(), formStyle.sizes.toMap(), formStyle.fonts.toMap(),
                         formStyle.bold.toMap(), formStyle.italic.toMap(), edit.items.toList())) t else null
             }
@@ -329,21 +329,21 @@ fun PdfViewer(state: AppState, file: File) {
     GlassScaffold(
         containerColor = bg,
         topBar = {
-            BackTopBar(file.name, { state.pop() }, containerColor = bg, contentColor = fg) {
+            BackTopBar(origin.name, { state.pop() }, containerColor = bg, contentColor = fg) {
                 IconButton({ if (searchOpen) closeSearch() else searchOpen = true }) {
                     Icon(androidx.compose.material.icons.Icons.Filled.Search, "Suchen")
                 }
-                ViewerMenu(state, file) { close ->
+                ViewerMenu(state, origin) { close ->
                     DropdownMenuItem({ Text("Ansicht: " + (if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height).label) },
                         { fit = if (fit == PdfFit.Height) PdfFit.Page else PdfFit.Height; state.settings.choosePdfFit(fit); close() })
                     DropdownMenuItem({ Text(if (pager.currentPage in bookmarks) "Lesezeichen entfernen (Seite ${pager.currentPage + 1})" else "Lesezeichen setzen (Seite ${pager.currentPage + 1})") },
-                        { bookmarks = PdfMemory.toggleBookmark(ctx, file, pager.currentPage); close() })
+                        { bookmarks = PdfMemory.toggleBookmark(ctx, origin, pager.currentPage); close() })
                     DropdownMenuItem({ Text("Lesezeichen & Inhalt …") }, { close(); indexOpen = true })
                     DropdownMenuItem({ Text(if (night) "Nachtmodus aus" else "Nachtmodus") },
                         { night = !night; state.settings.choosePdfNight(night); close() })
                     DropdownMenuItem({ Text(if (editMode) "Bearbeiten beenden" else "Bearbeiten (Text, Unterschrift …)") },
                         { editMode = !editMode; if (!editMode) { edit.pen = null; edit.pending = null; edit.selected = -1 }; close() })
-                    DropdownMenuItem({ Text("Seiten verwalten …") }, { close(); state.stack.add(Screen.PdfPages(file)) })
+                    if (origin == file) DropdownMenuItem({ Text("Seiten verwalten …") }, { close(); state.stack.add(Screen.PdfPages(file)) })
                     if (hasFormFields) DropdownMenuItem({ Text("Ausgefülltes Formular speichern") }, { close(); saveFormNow() })
                 }
             }
@@ -353,7 +353,7 @@ fun PdfViewer(state: AppState, file: File) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("PDF konnte nicht geöffnet werden", color = fg)
-                    Button({ openExternally(ctx, file) }, Modifier.padding(top = 12.dp)) { Text("Extern öffnen") }
+                    Button({ openExternally(ctx, origin) }, Modifier.padding(top = 12.dp)) { Text("Extern öffnen") }
                 }
             }
         } else {

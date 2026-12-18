@@ -15,6 +15,29 @@ import java.util.zip.ZipFile
 
 class ArchEntry(val path: String, val size: Long, val isDir: Boolean)
 
+/** Passwords entered for encrypted ZIP files; kept in memory only, never written to disk. */
+object ArchiveLock {
+    private val pw = HashMap<String, String>()
+    private fun z4(f: File, p: CharArray? = null) = net.lingala.zip4j.ZipFile(f, p)
+    fun password(f: File): CharArray? = synchronized(pw) { pw[f.path] }?.toCharArray()
+    fun isEncryptedZip(f: File): Boolean = archiveType(f) == ArchType.Zip && runCatching { z4(f).isEncrypted }.getOrDefault(false)
+    fun needsPassword(f: File): Boolean = isEncryptedZip(f) && synchronized(pw) { pw[f.path] } == null
+    /** Checks the password by reading the first encrypted entry (a wrong one fails there) and remembers it if it fits. */
+    fun tryPassword(f: File, p: String): Boolean {
+        val z = z4(f, p.toCharArray())
+        val h = z.fileHeaders.firstOrNull { !it.isDirectory && it.isEncrypted }
+        val ok = h == null || try {
+            z.getInputStream(h).use { i ->
+                if (h.uncompressedSize in 0..(4L shl 20)) { val b = ByteArray(8192); while (i.read(b) >= 0) { } } else i.read()
+            }
+            true
+        } catch (_: Exception) { false }
+        if (ok) synchronized(pw) { pw[f.path] = p }
+        return ok
+    }
+    fun open(f: File) = z4(f, password(f))
+}
+
 private enum class ArchType { Zip, SevenZ, Rar, Tar, TarGz, TarBz2, Gz, Bz2, Z }
 
 private fun archiveType(f: File): ArchType {
@@ -70,7 +93,8 @@ private fun singleName(f: File): String = f.name.substringBeforeLast('.')
 fun listArchive(f: File): List<ArchEntry> {
     val t = archiveType(f)
     return when (t) {
-        ArchType.Zip -> ZipFile(f).use { z -> z.entries().asSequence().map { ArchEntry(it.name, it.size, it.isDirectory) }.toList() }
+        ArchType.Zip -> if (ArchiveLock.isEncryptedZip(f)) ArchiveLock.open(f).fileHeaders.map { ArchEntry(it.fileName, it.uncompressedSize, it.isDirectory) }
+        else ZipFile(f).use { z -> z.entries().asSequence().map { ArchEntry(it.name, it.size, it.isDirectory) }.toList() }
         ArchType.SevenZ -> @Suppress("DEPRECATION") SevenZFile(f).use { sz ->
             sz.entries.map { ArchEntry(it.name, it.size, it.isDirectory) }.toList()
         }
@@ -99,7 +123,11 @@ fun extractArchiveEntry(ctx: Context, f: File, path: String): File? {
     out.parentFile?.mkdirs()
     val t = archiveType(f)
     when (t) {
-        ArchType.Zip -> ZipFile(f).use { z ->
+        ArchType.Zip -> if (ArchiveLock.isEncryptedZip(f)) {
+            val z = ArchiveLock.open(f)
+            val h = z.getFileHeader(path) ?: return null
+            z.getInputStream(h).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+        } else ZipFile(f).use { z ->
             val e = z.getEntry(path) ?: return null
             z.getInputStream(e).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
         }
@@ -128,7 +156,7 @@ fun extractArchiveAll(f: File, dir: File) {
     dir.mkdirs()
     val t = archiveType(f)
     when (t) {
-        ArchType.Zip -> FileInputStream(f).use { extractZip(it, dir) }
+        ArchType.Zip -> if (ArchiveLock.isEncryptedZip(f)) ArchiveLock.open(f).extractAll(dir.path) else FileInputStream(f).use { extractZip(it, dir) }
         ArchType.SevenZ -> @Suppress("DEPRECATION") SevenZFile(f).use { sz ->
             for (e in sz.entries) {
                 val out = safeTarget(dir, e.name) ?: continue

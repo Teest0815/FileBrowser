@@ -55,8 +55,15 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
     val scope = rememberCoroutineScope()
     var prefix by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val entries by produceState<List<ArchEntry>?>(null, file) {
-        value = withContext(Dispatchers.IO) { runCatching { listArchive(file) }.getOrNull() ?: emptyList() }
+    var unlockTick by remember { mutableStateOf(0) }
+    var ask by remember(file) { mutableStateOf(false) }
+    var wrong by remember(file) { mutableStateOf(false) }
+    var checking by remember(file) { mutableStateOf(false) }
+    val entries by produceState<List<ArchEntry>?>(null, file, unlockTick) {
+        value = withContext(Dispatchers.IO) {
+            if (ArchiveLock.needsPassword(file)) { ask = true; null }
+            else runCatching { listArchive(file) }.getOrNull() ?: emptyList()
+        }
     }
     val items = remember(entries, prefix) {
         val folders = LinkedHashSet<String>()
@@ -115,8 +122,16 @@ fun ArchiveViewer(state: AppState, recents: RecentStore, file: File) {
             ) { Text("Alles hier entpacken") }
         },
     ) { pad ->
+        if (ask) PasswordDialog("Archiv ist geschützt", file.name, wrong, checking, onSubmit = { pw ->
+            checking = true; wrong = false
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { ArchiveLock.tryPassword(file, pw) }.getOrDefault(false) }
+                checking = false
+                if (ok) { ask = false; unlockTick++ } else wrong = true
+            }
+        }, onCancel = { state.pop() })
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (entries == null) AppCircularProgress(Modifier.align(Alignment.Center))
+            if (entries == null) { if (!ask) AppCircularProgress(Modifier.align(Alignment.Center)) }
             else if (items.isEmpty()) Text("Leer oder nicht lesbar", Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else ThumbLazyColumn(Modifier.fillMaxSize()) {

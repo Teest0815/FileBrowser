@@ -4,6 +4,7 @@
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.tukaani.xz.** { *; }
 -keep class com.github.junrar.** { *; }
+-keep class net.lingala.zip4j.** { *; }
 -dontwarn org.apache.commons.compress.**
 -dontwarn com.github.luben.zstd.**
 -dontwarn org.brotli.dec.**
