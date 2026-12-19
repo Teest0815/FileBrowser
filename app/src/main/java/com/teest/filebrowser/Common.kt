@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
@@ -431,14 +432,17 @@ fun FileRow(
     val compact = LocalSettings.current?.listMode == 1
     val folderStat = if (f.isDirectory && LocalSettings.current?.folderSizes != false) FolderInfo.map[f.path] else null
     val nothingStyle = LocalNothing.current
+    val isDropTarget = draggable && f.isDirectory && state.dropTarget?.path == f.path
     val bg by animateColorAsState(
-        if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
-        tween(200), label = "rowBg",
+        if (isDropTarget) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        else if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
+        tween(120), label = "rowBg",
     )
+    if (draggable && f.isDirectory) androidx.compose.runtime.DisposableEffect(f.path) { onDispose { state.folderRects.remove(f.path) } }
 
     Row(
         modifier.fillMaxWidth().background(bg)
-            .onGloballyPositioned { coords[0] = it }
+            .onGloballyPositioned { coords[0] = it; if (draggable && f.isDirectory) state.folderRects[f.path] = it.boundsInWindow() }
             .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() },
                 onLongClick = { toggle(state, f) })
             .pointerInput(f, draggable) {
@@ -448,13 +452,24 @@ fun FileRow(
                         state.dragPos = (coords[0]?.positionInWindow() ?: androidx.compose.ui.geometry.Offset.Zero) + off
                         state.dragFrom = state.activePane
                     },
-                    onDrag = { change, amount -> change.consume(); state.dragPos += amount },
+                    onDrag = { change, amount ->
+                        change.consume(); state.dragPos += amount
+                        // the folder under the finger (never one of the dragged items) is the drop target
+                        val p = state.dragPos
+                        val hit = state.folderRects.entries.firstOrNull { e -> e.value.contains(p) && state.dragFiles.none { it.path == e.key } }
+                        val t = hit?.let { File(it.key) }
+                        if (t?.path != state.dropTarget?.path) state.dropTarget = t
+                    },
                     onDragEnd = {
                         val files = state.dragFiles
-                        state.dragFiles = emptyList()
-                        if (files.isNotEmpty()) state.pendingDrop = DropRequest(files, state.dragFrom)
+                        val target = state.dropTarget
+                        state.dragFiles = emptyList(); state.dropTarget = null
+                        if (files.isNotEmpty()) {
+                            if (target != null) state.folderDrop = FolderDrop(files, target)
+                            else state.pendingDrop = DropRequest(files, state.dragFrom)
+                        }
                     },
-                    onDragCancel = { state.dragFiles = emptyList() },
+                    onDragCancel = { state.dragFiles = emptyList(); state.dropTarget = null },
                 )
             }
             .padding(horizontal = 16.dp, vertical = if (compact) 3.dp else 8.dp),

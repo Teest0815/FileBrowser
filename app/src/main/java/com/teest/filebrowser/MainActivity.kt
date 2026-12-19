@@ -95,6 +95,9 @@ sealed interface Screen {
 
 class DropRequest(val files: List<File>, val fromPane: Int)
 
+/** Files dropped onto a folder row of the list. */
+class FolderDrop(val files: List<File>, val target: File)
+
 class PaneState(start: File) {
     var dir by mutableStateOf(start)
     var filterOpen by mutableStateOf(false)
@@ -132,6 +135,9 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     var dragPos by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
     var pendingDrop by mutableStateOf<DropRequest?>(null)
     var dragFrom = 0
+    val folderRects = HashMap<String, androidx.compose.ui.geometry.Rect>() // window bounds of the folder rows on screen
+    var dropTarget by mutableStateOf<File?>(null)                          // the folder under the finger while dragging
+    var folderDrop by mutableStateOf<FolderDrop?>(null)
     var version by mutableIntStateOf(0)
     var showHidden by mutableStateOf(settings.showHidden)
     var sort by mutableStateOf(settings.sort)

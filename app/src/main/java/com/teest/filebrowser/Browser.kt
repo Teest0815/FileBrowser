@@ -67,6 +67,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -283,6 +286,16 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         }
     }
 
+    // dropped onto a folder of the list: move there
+    val fd = state.folderDrop
+    if (fd != null) LaunchedEffect(fd) {
+        state.folderDrop = null
+        val n = withContext(Dispatchers.IO) { pasteInto(fd.target, fd.files, true) }
+        toast(ctx, "$n von ${fd.files.size} nach „${fd.target.name}“ verschoben")
+        state.selected.clear()
+        state.refresh()
+    }
+
     if (newFolder) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
@@ -392,7 +405,8 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
         }
     }
     val mode = state.settings.listMode
-    Box(Modifier.fillMaxSize()) {
+    val listBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { listBounds[0] = it.boundsInWindow() }) {
         when {
             shown == null -> {}
             shown.isEmpty() -> Text(
@@ -416,6 +430,25 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
             else -> {
               val ls = state.listState("dir$idx:" + d.path)
               val anim = animate && !ls.isScrollInProgress && !ThumbDrag.active
+              // while dragging near the top or bottom edge of this list it scrolls, so that far-away folders can be reached
+              val dragOn = state.dragFiles.isNotEmpty() && idx == state.activePane
+              val zone = with(LocalDensity.current) { 88.dp.toPx() }
+              LaunchedEffect(dragOn) {
+                  if (!dragOn) return@LaunchedEffect
+                  while (true) {
+                      val b = listBounds[0]
+                      if (b != null) {
+                          val y = state.dragPos.y
+                          val dy = when {
+                              y < b.top + zone -> -((b.top + zone - y) / zone).coerceIn(0f, 1f) * 28f
+                              y > b.bottom - zone -> ((y - (b.bottom - zone)) / zone).coerceIn(0f, 1f) * 28f
+                              else -> 0f
+                          }
+                          if (dy != 0f) ls.scrollBy(dy)
+                      }
+                      delay(16)
+                  }
+              }
               ThumbLazyColumn(
                 Modifier.fillMaxSize(), state = ls,
                 contentPadding = PaddingValues(bottom = 96.dp),
