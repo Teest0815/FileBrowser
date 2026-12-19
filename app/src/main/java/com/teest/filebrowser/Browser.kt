@@ -286,14 +286,30 @@ fun BrowserScreen(state: AppState, recents: RecentStore, onMenu: () -> Unit) {
         }
     }
 
-    // dropped onto a folder of the list: move there
+    // dropped onto a folder of the list: copy or move there
     val fd = state.folderDrop
-    if (fd != null) LaunchedEffect(fd) {
-        state.folderDrop = null
-        val n = withContext(Dispatchers.IO) { pasteInto(fd.target, fd.files, true) }
-        toast(ctx, "$n von ${fd.files.size} nach „${fd.target.name}“ verschoben")
-        state.selected.clear()
-        state.refresh()
+    if (fd != null) {
+        fun run(move: Boolean) {
+            state.folderDrop = null
+            scope.launch {
+                val n = withContext(Dispatchers.IO) { pasteInto(fd.target, fd.files, move) }
+                toast(ctx, "$n von ${fd.files.size} " + if (move) "verschoben" else "kopiert")
+                state.selected.clear()
+                state.refresh()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { state.folderDrop = null },
+            title = { Text(if (fd.files.size == 1) fd.files[0].name else "${fd.files.size} Elemente") },
+            text = { Text("nach „${fd.target.name}“") },
+            confirmButton = {
+                Row {
+                    TextButton({ run(false) }) { Text("Kopieren") }
+                    TextButton({ run(true) }) { Text("Verschieben") }
+                }
+            },
+            dismissButton = { TextButton({ state.folderDrop = null }) { Text("Abbrechen") } },
+        )
     }
 
     if (newFolder) {
