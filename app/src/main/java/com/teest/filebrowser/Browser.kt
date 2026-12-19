@@ -70,6 +70,11 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -422,7 +427,32 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
     }
     val mode = state.settings.listMode
     val listBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { listBounds[0] = it.boundsInWindow() }) {
+    Box(
+        Modifier.fillMaxSize().onGloballyPositioned { listBounds[0] = it.boundsInWindow() }
+            .pointerInput(shown) {
+                // The long press + drag belongs to the list, not to a row: a row that scrolls out of view is removed
+                // from the composition and would end its gesture, which stopped the selecting / dragging halfway.
+                val thumbZone = 40.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val b = listBounds[0] ?: return@awaitEachGesture
+                    if (down.position.x > size.width - thumbZone) return@awaitEachGesture
+                    val start = b.topLeft + down.position
+                    val key = state.rowRects.entries.firstOrNull { it.value.contains(start) }?.key ?: return@awaitEachGesture
+                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    beginRowDrag(state, File(key), b.topLeft + down.position)
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            if (!ch.pressed) break
+                            moveRowDrag(state, b.topLeft + ch.position)
+                        }
+                    } finally { endRowDrag(state) }
+                }
+            },
+    ) {
         when {
             shown == null -> {}
             shown.isEmpty() -> Text(

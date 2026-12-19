@@ -407,6 +407,40 @@ fun FileTile(f: File, state: AppState, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+/** Long press on a row (called by the list, which owns the gesture so that it survives the row scrolling out of view). */
+fun beginRowDrag(state: AppState, f: File, pos: androidx.compose.ui.geometry.Offset) {
+    state.dragPos = pos
+    if (f in state.selected) {
+        // an item that is already selected: move the selection (onto a folder or to the other pane)
+        state.dragFiles = state.selected.toList()
+        state.dragFrom = state.activePane
+    } else {
+        // a new item: it is selected, and moving up or down selects everything in between
+        state.rangeBase = state.selected.toSet(); state.rangeAnchor = f; state.rangeSelecting = true
+        state.selected.add(f)
+    }
+}
+
+fun moveRowDrag(state: AppState, pos: androidx.compose.ui.geometry.Offset) {
+    state.dragPos = pos
+    if (state.rangeSelecting) { updateRangeSelection(state); return }
+    // the folder under the finger (never one of the dragged items) is the drop target
+    val hit = state.folderRects.entries.firstOrNull { e -> e.value.contains(pos) && state.dragFiles.none { it.path == e.key } }
+    val t = hit?.let { File(it.key) }
+    if (t?.path != state.dropTarget?.path) state.dropTarget = t
+}
+
+fun endRowDrag(state: AppState) {
+    if (state.rangeSelecting) { state.rangeSelecting = false; state.rangeAnchor = null; return }
+    val files = state.dragFiles
+    val target = state.dropTarget
+    state.dragFiles = emptyList(); state.dropTarget = null
+    if (files.isNotEmpty()) {
+        if (target != null) state.folderDrop = FolderDrop(files, target)
+        else state.pendingDrop = DropRequest(files, state.dragFrom)
+    }
+}
+
 /** Long press + move over the rows: everything between the pressed row and the row under the finger is selected. */
 fun updateRangeSelection(state: AppState) {
     val a = state.rangeAnchor ?: return
@@ -481,42 +515,6 @@ fun FileRow(
             }
             .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() },
                 onLongClick = { if (!draggable) toggle(state, f) })
-            .pointerInput(f, draggable) {
-                if (draggable) detectDragGesturesAfterLongPress(
-                    onDragStart = { off ->
-                        state.dragPos = (coords[0]?.positionInWindow() ?: androidx.compose.ui.geometry.Offset.Zero) + off
-                        if (f in state.selected) {
-                            // an item that is already selected: move the selection (onto a folder or to the other pane)
-                            state.dragFiles = state.selected.toList()
-                            state.dragFrom = state.activePane
-                        } else {
-                            // a new item: it is selected, and moving up or down selects everything in between
-                            state.rangeBase = state.selected.toSet(); state.rangeAnchor = f; state.rangeSelecting = true
-                            state.selected.add(f)
-                        }
-                    },
-                    onDrag = { change, amount ->
-                        change.consume(); state.dragPos += amount
-                        if (state.rangeSelecting) { updateRangeSelection(state); return@detectDragGesturesAfterLongPress }
-                        // the folder under the finger (never one of the dragged items) is the drop target
-                        val p = state.dragPos
-                        val hit = state.folderRects.entries.firstOrNull { e -> e.value.contains(p) && state.dragFiles.none { it.path == e.key } }
-                        val t = hit?.let { File(it.key) }
-                        if (t?.path != state.dropTarget?.path) state.dropTarget = t
-                    },
-                    onDragEnd = {
-                        if (state.rangeSelecting) { state.rangeSelecting = false; state.rangeAnchor = null; return@detectDragGesturesAfterLongPress }
-                        val files = state.dragFiles
-                        val target = state.dropTarget
-                        state.dragFiles = emptyList(); state.dropTarget = null
-                        if (files.isNotEmpty()) {
-                            if (target != null) state.folderDrop = FolderDrop(files, target)
-                            else state.pendingDrop = DropRequest(files, state.dragFrom)
-                        }
-                    },
-                    onDragCancel = { state.dragFiles = emptyList(); state.dropTarget = null; state.rangeSelecting = false; state.rangeAnchor = null },
-                )
-            }
             .padding(horizontal = 16.dp, vertical = if (compact) 3.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
