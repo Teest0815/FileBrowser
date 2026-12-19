@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
@@ -406,6 +407,22 @@ fun FileTile(f: File, state: AppState, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+/** Long press + move over the rows: everything between the pressed row and the row under the finger is selected. */
+fun updateRangeSelection(state: AppState) {
+    val a = state.rangeAnchor ?: return
+    val list = state.panes[state.activePane].visible
+    val y = state.dragPos.y
+    val hit = state.rowRects.entries.firstOrNull { y >= it.value.top && y < it.value.bottom }?.key ?: return
+    val i = list.indexOfFirst { it.path == a.path }
+    val j = list.indexOfFirst { it.path == hit }
+    if (i < 0 || j < 0) return
+    val want = LinkedHashSet(state.rangeBase)
+    want.addAll(list.subList(minOf(i, j), maxOf(i, j) + 1))
+    if (state.selected.size != want.size || !state.selected.containsAll(want)) {
+        state.selected.clear(); state.selected.addAll(want)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileRow(
@@ -438,22 +455,40 @@ fun FileRow(
         else if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
         tween(120), label = "rowBg",
     )
-    if (draggable && f.isDirectory) androidx.compose.runtime.DisposableEffect(f.path) { onDispose { state.folderRects.remove(f.path) } }
+    if (draggable) androidx.compose.runtime.DisposableEffect(f.path) { onDispose { state.folderRects.remove(f.path); state.rowRects.remove(f.path) } }
 
     Row(
         modifier.fillMaxWidth().background(bg)
-            .onGloballyPositioned { coords[0] = it; if (draggable && f.isDirectory) state.folderRects[f.path] = it.boundsInWindow() }
+            .onGloballyPositioned {
+                coords[0] = it
+                if (draggable) {
+                    val r = it.boundsInWindow()
+                    // only the rows of the pane that is on screen (the other pager page sits to the right of it)
+                    if (r.left < it.findRootCoordinates().size.width / 2f) {
+                        state.rowRects[f.path] = r
+                        if (f.isDirectory) state.folderRects[f.path] = r
+                    } else { state.rowRects.remove(f.path); state.folderRects.remove(f.path) }
+                }
+            }
             .combinedClickable(onClick = { if (selecting) toggle(state, f) else onClick() },
-                onLongClick = { toggle(state, f) })
+                onLongClick = { if (!draggable) toggle(state, f) })
             .pointerInput(f, draggable) {
                 if (draggable) detectDragGesturesAfterLongPress(
                     onDragStart = { off ->
-                        state.dragFiles = (state.selected.toList() + f).distinct()
                         state.dragPos = (coords[0]?.positionInWindow() ?: androidx.compose.ui.geometry.Offset.Zero) + off
-                        state.dragFrom = state.activePane
+                        if (f in state.selected) {
+                            // an item that is already selected: move the selection (onto a folder or to the other pane)
+                            state.dragFiles = state.selected.toList()
+                            state.dragFrom = state.activePane
+                        } else {
+                            // a new item: it is selected, and moving up or down selects everything in between
+                            state.rangeBase = state.selected.toSet(); state.rangeAnchor = f; state.rangeSelecting = true
+                            state.selected.add(f)
+                        }
                     },
                     onDrag = { change, amount ->
                         change.consume(); state.dragPos += amount
+                        if (state.rangeSelecting) { updateRangeSelection(state); return@detectDragGesturesAfterLongPress }
                         // the folder under the finger (never one of the dragged items) is the drop target
                         val p = state.dragPos
                         val hit = state.folderRects.entries.firstOrNull { e -> e.value.contains(p) && state.dragFiles.none { it.path == e.key } }
@@ -461,6 +496,7 @@ fun FileRow(
                         if (t?.path != state.dropTarget?.path) state.dropTarget = t
                     },
                     onDragEnd = {
+                        if (state.rangeSelecting) { state.rangeSelecting = false; state.rangeAnchor = null; return@detectDragGesturesAfterLongPress }
                         val files = state.dragFiles
                         val target = state.dropTarget
                         state.dragFiles = emptyList(); state.dropTarget = null
@@ -469,7 +505,7 @@ fun FileRow(
                             else state.pendingDrop = DropRequest(files, state.dragFrom)
                         }
                     },
-                    onDragCancel = { state.dragFiles = emptyList(); state.dropTarget = null },
+                    onDragCancel = { state.dragFiles = emptyList(); state.dropTarget = null; state.rangeSelecting = false; state.rangeAnchor = null },
                 )
             }
             .padding(horizontal = 16.dp, vertical = if (compact) 3.dp else 8.dp),

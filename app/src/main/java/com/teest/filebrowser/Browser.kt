@@ -431,7 +431,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
               val ls = state.listState("dir$idx:" + d.path)
               val anim = animate && !ls.isScrollInProgress && !ThumbDrag.active
               // while dragging near the top or bottom edge of this list it scrolls, so that far-away folders can be reached
-              val dragOn = state.dragFiles.isNotEmpty() && idx == state.activePane
+              val dragOn = (state.dragFiles.isNotEmpty() || state.rangeSelecting) && idx == state.activePane
               val zone = with(LocalDensity.current) { 88.dp.toPx() }
               LaunchedEffect(dragOn) {
                   if (!dragOn) return@LaunchedEffect
@@ -444,7 +444,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                               y > b.bottom - zone -> ((y - (b.bottom - zone)) / zone).coerceIn(0f, 1f) * 28f
                               else -> 0f
                           }
-                          if (dy != 0f) ls.scrollBy(dy)
+                          if (dy != 0f) { ls.scrollBy(dy); if (state.rangeSelecting) updateRangeSelection(state) }
                       }
                       delay(16)
                   }

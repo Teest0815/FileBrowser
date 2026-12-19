@@ -136,6 +136,10 @@ class AppState(ctx: Context, val settings: SettingsStore) {
     var pendingDrop by mutableStateOf<DropRequest?>(null)
     var dragFrom = 0
     val folderRects = HashMap<String, androidx.compose.ui.geometry.Rect>() // window bounds of the folder rows on screen
+    val rowRects = HashMap<String, androidx.compose.ui.geometry.Rect>()    // window bounds of all list rows of the visible pane
+    var rangeSelecting by mutableStateOf(false)                            // long press + move over rows selects them
+    var rangeAnchor: File? = null
+    var rangeBase: Set<File> = emptySet()
     var dropTarget by mutableStateOf<File?>(null)                          // the folder under the finger while dragging
     var folderDrop by mutableStateOf<FolderDrop?>(null)
     var version by mutableIntStateOf(0)
