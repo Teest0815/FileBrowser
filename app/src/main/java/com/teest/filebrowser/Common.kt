@@ -459,7 +459,8 @@ fun FileRow(
     androidx.compose.runtime.LaunchedEffect(selected) {
         if (selected && state.rangeSelecting) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
     }
-    val bg by animateColorAsState( MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val bg by animateColorAsState(
+        if (isDropTarget) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
         else if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
         tween(140), label = "rowBg",
     )
