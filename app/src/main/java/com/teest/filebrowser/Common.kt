@@ -450,15 +450,23 @@ fun FileRow(
     val folderStat = if (f.isDirectory && LocalSettings.current?.folderSizes != false) FolderInfo.map[f.path] else null
     val nothingStyle = LocalNothing.current
     val isDropTarget = draggable && f.isDirectory && state.dropTarget?.path == f.path
-    val bg by animateColorAsState(
-        if (isDropTarget) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    // a selected row sinks into a rounded card: it moves in a little and its corners round
+    val inset by androidx.compose.animation.core.animateDpAsState(
+        if (selected && !nothingStyle) 6.dp else 0.dp, androidx.compose.animation.core.spring(stiffness = 600f), label = "rowInset")
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        if (selected && !nothingStyle) 16.dp else 0.dp, androidx.compose.animation.core.spring(stiffness = 600f), label = "rowCorner")
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    androidx.compose.runtime.LaunchedEffect(selected) {
+        if (selected && state.rangeSelecting) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
+    val bg by animateColorAsState( MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
         else if (selected) (if (nothingStyle) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer) else Color.Transparent,
-        tween(120), label = "rowBg",
+        tween(140), label = "rowBg",
     )
     if (draggable) androidx.compose.runtime.DisposableEffect(f.path) { onDispose { state.folderRects.remove(f.path); state.rowRects.remove(f.path) } }
 
     Row(
-        modifier.fillMaxWidth().background(bg)
+        modifier.fillMaxWidth().padding(horizontal = inset).clip(RoundedCornerShape(corner)).background(bg)
             .onGloballyPositioned {
                 coords[0] = it
                 if (draggable) {
@@ -512,11 +520,20 @@ fun FileRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Crossfade(selected, label = "rowIcon") { sel ->
+        Crossfade(selected, animationSpec = tween(140), label = "rowIcon") { sel ->
             if (sel) {
-                Box(Modifier.size(if (compact) 34.dp else 44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                // the check circle pops in with a little overshoot, the tick follows
+                val pop = remember { androidx.compose.animation.core.Animatable(0.5f) }
+                val tick = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    launch { pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f)) }
+                    launch { tick.animateTo(1f, tween(180, delayMillis = 40)) }
+                }
+                Box(Modifier.size(if (compact) 34.dp else 44.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(Icons.Filled.Check, null, Modifier.graphicsLayer { scaleX = tick.value; scaleY = tick.value; alpha = tick.value },
+                        tint = MaterialTheme.colorScheme.onPrimary)
                 }
             } else FileIcon(f, if (compact) 34 else 44)
         }

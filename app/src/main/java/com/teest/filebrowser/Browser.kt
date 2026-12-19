@@ -451,18 +451,25 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
               val zone = with(LocalDensity.current) { 88.dp.toPx() }
               LaunchedEffect(dragOn) {
                   if (!dragOn) return@LaunchedEffect
+                  var last = 0L
+                  var held = 0f // seconds the finger has stayed in the edge zone: the longer, the faster
                   while (true) {
+                      val now = androidx.compose.runtime.withFrameNanos { it }
+                      val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+                      last = now
                       val b = listBounds[0]
+                      var dir = 0f; var depth = 0f
                       if (b != null) {
                           val y = state.dragPos.y
-                          val dy = when {
-                              y < b.top + zone -> -((b.top + zone - y) / zone).coerceIn(0f, 1f) * 28f
-                              y > b.bottom - zone -> ((y - (b.bottom - zone)) / zone).coerceIn(0f, 1f) * 28f
-                              else -> 0f
-                          }
-                          if (dy != 0f) { ls.scrollBy(dy); if (state.rangeSelecting) updateRangeSelection(state) }
+                          if (y < b.top + zone) { dir = -1f; depth = ((b.top + zone - y) / zone).coerceIn(0f, 1f) }
+                          else if (y > b.bottom - zone) { dir = 1f; depth = ((y - (b.bottom - zone)) / zone).coerceIn(0f, 1f) }
                       }
-                      delay(16)
+                      if (dir == 0f) { held = 0f; continue }
+                      held += dt
+                      // 1500 px/s at the start of the zone up to 4500 px/s deep in it, and up to 3x faster after 1.5 s
+                      val speed = (1500f + 3000f * depth) * (1f + 2f * (held / 1.5f).coerceAtMost(1f))
+                      ls.scrollBy(dir * speed * dt)
+                      if (state.rangeSelecting) updateRangeSelection(state)
                   }
               }
               ThumbLazyColumn(
