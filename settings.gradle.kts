@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "FileBrowser"
-include(":app", ":plugin-api", ":plugin-music", ":plugin-gallery", ":plugin-hello", ":plugin-kit", ":plugin-storage", ":plugin-cleaner", ":plugin-network", ":plugin-pdf")
+include(":app", ":plugin-api", ":plugin-music", ":plugin-gallery", ":plugin-hello", ":plugin-kit", ":plugin-storage", ":plugin-cleaner", ":plugin-network", ":plugin-pdf", ":plugin-links")

@@ -33,7 +33,7 @@ Die Schnittstelle besteht aus **nur drei Typen** (`HostApi`, `PluginEntry`, `Pat
 * `PluginEntry` implementierst du: `createView` liefert den Bildschirm deines Plugins (ein normales Android-`View`), `onBack` behandelt
   die Zurück-Taste, `onRequest` bekommt Anfragen der App (z. B. `path` = eine Datei, die geöffnet werden soll).
 * `HostApi` bekommst du von der App in `attach`: Theme-Farben (`colors()`), Bildschirmränder (`insets()`), `close()`, `toast()`,
-  den Bildviewer (`openImages`), die Ordnerauswahl (`pickFolder`), eine Startbildschirm-Verknüpfung (`createShortcut`) und einen
+  den Bildviewer (`openImages`), die Ordnerauswahl (`pickFolder`), eine Startbildschirm-Verknüpfung (`createShortcut`, auch mit einer Anfrage, die beim Öffnen an `onRequest` geht) und einen
   Vordergrunddienst (`serviceIntent()`, z. B. für Wiedergabe im Hintergrund).
 * Über `nowPlaying()` / `control()` kann dein Plugin die schwebende Medienleiste der App füttern (Titel, Interpret, Spielt, Cover).
 

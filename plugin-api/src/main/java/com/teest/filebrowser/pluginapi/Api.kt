@@ -42,6 +42,11 @@ interface HostApi {
     fun pickFolder(initial: String?, callback: PathCallback)
     /** Pins a home-screen shortcut that opens this plugin. */
     fun createShortcut(title: String, icon: android.graphics.Bitmap): Boolean
+    /**
+     * Pins a home-screen shortcut that opens this plugin and hands [request] to [PluginEntry.onRequest] (e.g. a link to open).
+     * [adaptive]: the icon is a full-bleed square and the launcher cuts it to its own shape (keep the motif in the middle 60 %).
+     */
+    fun createShortcut(title: String, icon: android.graphics.Bitmap, request: Bundle?, adaptive: Boolean): Boolean
 }
 
 /** Implemented by the plugin; the app creates it through reflection. */

@@ -88,6 +88,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "com.teest.filebrowser.pdfmaker", "Plugin-PDF.apk", "com.teest.filebrowser.pdfmaker.Entry", Icons.Filled.PictureAsPdf, fullscreen = true,
     ),
     PluginInfo(
+        "links", "Links & Browser",
+        "Einfacher Browser mit gespeicherten Links. Jede Seite lässt sich als Verknüpfung auf den Startbildschirm legen, im Nothing-Stil oder mit Favicon, und öffnet dann direkt hier.",
+        "com.teest.filebrowser.links", "Plugin-Links.apk", "com.teest.filebrowser.links.Entry", Icons.Filled.Link, fullscreen = true,
+    ),
+    PluginInfo(
         "network", "Netzwerk-Zugriff",
         "Dateien auf FTP- und WebDAV-Servern (PC, NAS, Cloud) durchsuchen, öffnen und herunterladen. Verbindungen werden gespeichert.",
         "com.teest.filebrowser.network", "Plugin-Netzwerk.apk", "com.teest.filebrowser.network.Entry", Icons.Filled.Dns, fullscreen = true,
@@ -322,6 +327,16 @@ private class HostImpl(private val app: Context, private val id: String, private
         val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(app, "plugin-$id")
             .setShortLabel(title).setLongLabel(title)
             .setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
+            .setIntent(intent).build()
+        return androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(app, info, null)
+    }
+    override fun createShortcut(title: String, icon: Bitmap, request: android.os.Bundle?, adaptive: Boolean): Boolean {
+        if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(app)) return false
+        val intent = Intent(app, ShortcutActivity::class.java).setAction(ACTION_OPEN_PLUGIN).putExtra("openPlugin", id).putExtra("title", title)
+        if (request != null) intent.putExtra("pluginRequest", android.os.Bundle(request))
+        val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(app, "plugin-$id-${System.currentTimeMillis()}")
+            .setShortLabel(title.take(24)).setLongLabel(title)
+            .setIcon(if (adaptive) androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(icon) else androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
             .setIntent(intent).build()
         return androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(app, info, null)
     }

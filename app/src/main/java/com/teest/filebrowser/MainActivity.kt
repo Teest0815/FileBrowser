@@ -343,7 +343,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
             val pid = pid0
             state.stack.clear(); state.selected.clear(); state.tab = 0
             if (PluginManager.entry(ctx, pid) != null) {
-                PluginManager.request(ctx, pid, android.os.Bundle().apply { putBoolean("now", true) })
+                PluginManager.request(ctx, pid, android.os.Bundle().apply { i.getBundleExtra("pluginRequest")?.let { putAll(it) }; putBoolean("now", true) })
                 state.stack.add(Screen.PluginView(pid))
             }
             state.shortcutOpen = false; state.fromExternal = false
