@@ -95,13 +95,90 @@ private fun letterIcon(f: File, size: Int): Bitmap {
     return bmp
 }
 
-fun shortcutIcon(f: File, custom: Bitmap?, size: Int = 192): Bitmap = when {
+/**
+ * Icon in the style of the Nothing launcher: a dark disc with a thin white line glyph.
+ * [adaptive] = full square background with a smaller glyph, for launchers that cut the icon to their own shape.
+ */
+private fun nothingIcon(f: File, size: Int, adaptive: Boolean): Bitmap {
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val s = size.toFloat()
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = 0xFF1B1B1B.toInt()
+    if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
+    val g = s * (if (adaptive) 0.34f else 0.46f) // edge of the glyph box
+    val cx = s / 2; val cy = s / 2
+    val w = g * 0.10f
+    p.color = android.graphics.Color.WHITE
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = w; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+    p.pathEffect = android.graphics.CornerPathEffect(g * 0.09f)
+    val e = f.ext
+    val path = android.graphics.Path()
+    when {
+        f.isDirectory -> {
+            val l = cx - g / 2; val r = cx + g / 2; val t = cy - g * 0.36f; val b = cy + g * 0.36f
+            path.moveTo(l, t); path.lineTo(l + g * 0.38f, t); path.lineTo(l + g * 0.52f, t + g * 0.14f)
+            path.lineTo(r, t + g * 0.14f); path.lineTo(r, b); path.lineTo(l, b); path.close()
+            c.drawPath(path, p)
+        }
+        f.isFile && e in IMAGE_EXT -> {
+            val l = cx - g / 2; val r = cx + g / 2; val t = cy - g * 0.4f; val b = cy + g * 0.4f
+            c.drawRoundRect(RectF(l, t, r, b), g * 0.1f, g * 0.1f, p)
+            c.drawCircle(l + g * 0.30f, t + g * 0.27f, g * 0.08f, p)
+            path.moveTo(l + g * 0.04f, b - g * 0.04f); path.lineTo(l + g * 0.38f, cy + g * 0.02f)
+            path.lineTo(l + g * 0.58f, cy + g * 0.22f); path.lineTo(l + g * 0.72f, cy + g * 0.08f); path.lineTo(r - g * 0.04f, b - g * 0.12f)
+            c.drawPath(path, p)
+        }
+        f.isFile && e in VIDEO_EXT -> {
+            val l = cx - g / 2; val r = cx + g / 2; val t = cy - g * 0.4f; val b = cy + g * 0.4f
+            c.drawRoundRect(RectF(l, t, r, b), g * 0.14f, g * 0.14f, p)
+            p.style = Paint.Style.FILL
+            path.moveTo(cx - g * 0.1f, cy - g * 0.18f); path.lineTo(cx + g * 0.2f, cy); path.lineTo(cx - g * 0.1f, cy + g * 0.18f); path.close()
+            c.drawPath(path, p)
+        }
+        f.isFile && e in AUDIO_EXT -> {
+            val nx = cx - g * 0.12f; val ny = cy + g * 0.26f
+            p.style = Paint.Style.FILL
+            c.drawOval(RectF(nx - g * 0.2f, ny - g * 0.14f, nx + g * 0.2f, ny + g * 0.14f), p)
+            p.style = Paint.Style.STROKE
+            val sx = nx + g * 0.19f
+            c.drawLine(sx, ny, sx, cy - g * 0.42f, p)
+            path.moveTo(sx, cy - g * 0.42f); path.lineTo(sx + g * 0.3f, cy - g * 0.28f); path.lineTo(sx + g * 0.3f, cy - g * 0.12f)
+            c.drawPath(path, p)
+        }
+        else -> {
+            // a page with a folded corner and the file type on it
+            val pw = g * 0.72f
+            val l = cx - pw / 2; val r = cx + pw / 2; val t = cy - g / 2; val b = cy + g / 2; val fold = g * 0.26f
+            path.moveTo(l, t); path.lineTo(r - fold, t); path.lineTo(r, t + fold); path.lineTo(r, b); path.lineTo(l, b); path.close()
+            c.drawPath(path, p)
+            val fp = android.graphics.Path()
+            fp.moveTo(r - fold, t); fp.lineTo(r - fold, t + fold); fp.lineTo(r, t + fold)
+            c.drawPath(fp, p)
+            val label = e.take(4).uppercase()
+            if (label.isNotEmpty()) {
+                p.style = Paint.Style.FILL; p.pathEffect = null
+                p.textAlign = Paint.Align.CENTER; p.typeface = android.graphics.Typeface.MONOSPACE; p.isFakeBoldText = true
+                p.textSize = g * (if (label.length > 3) 0.17f else 0.21f)
+                c.drawText(label, cx, cy + g * 0.26f, p)
+            } else {
+                c.drawLine(l + pw * 0.22f, cy + g * 0.1f, r - pw * 0.22f, cy + g * 0.1f, p)
+                c.drawLine(l + pw * 0.22f, cy + g * 0.28f, r - pw * 0.4f, cy + g * 0.28f, p)
+            }
+        }
+    }
+    return bmp
+}
+
+fun shortcutIcon(f: File, custom: Bitmap?, size: Int = 192, nothing: Boolean = false, adaptive: Boolean = false): Bitmap = when {
     custom != null -> centerCrop(custom, size)
+    nothing -> nothingIcon(f, size, adaptive)
     f.isFile && f.ext in IMAGE_EXT -> loadBitmapScaled(f, 512)?.let { centerCrop(it, size) } ?: letterIcon(f, size)
     else -> letterIcon(f, size)
 }
 
-fun createShortcut(ctx: Context, f: File, title: String, icon: Bitmap): Boolean {
+fun createShortcut(ctx: Context, f: File, title: String, icon: Bitmap, adaptive: Boolean = false): Boolean {
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) return false
     val id = "file_${f.path.hashCode()}_${System.currentTimeMillis()}"
     val label = title.ifBlank { f.name }
@@ -114,7 +191,7 @@ fun createShortcut(ctx: Context, f: File, title: String, icon: Bitmap): Boolean 
     val info = ShortcutInfoCompat.Builder(ctx, id)
         .setShortLabel(label.take(24))
         .setLongLabel(label)
-        .setIcon(IconCompat.createWithBitmap(icon))
+        .setIcon(if (adaptive) IconCompat.createWithAdaptiveBitmap(icon) else IconCompat.createWithBitmap(icon))
         .setIntent(intent)
         .build()
     return ShortcutManagerCompat.requestPinShortcut(ctx, info, null)
@@ -168,11 +245,13 @@ fun CropDialog(src: Bitmap, onDone: (Bitmap) -> Unit, onCancel: () -> Unit) {
 @Composable
 fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    val nothingDefault = LocalNothing.current
     var title by remember { mutableStateOf(file.nameWithoutExtension.ifEmpty { file.name }) }
     var custom by remember { mutableStateOf<Bitmap?>(null) }
     var cropSrc by remember { mutableStateOf<Bitmap?>(null) }
     cropSrc?.let { src -> CropDialog(src, { custom = it; cropSrc = null }, { cropSrc = null }) }
-    val preview = remember(custom) { shortcutIcon(file, custom, 128) }
+    var nothingStyle by remember { mutableStateOf(nothingDefault) }
+    val preview = remember(custom, nothingStyle) { shortcutIcon(file, custom, 128, nothing = nothingStyle) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) cropSrc = runCatching {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -188,8 +267,12 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(preview.asImageBitmap(), null, Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
+                    Image(preview.asImageBitmap(), null, Modifier.size(64.dp).clip(if (nothingStyle && custom == null) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(14.dp)))
                     OutlinedTextField(title, { title = it }, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.Switch(nothingStyle, { nothingStyle = it }, enabled = custom == null)
+                    Text("Nothing-Stil (dunkler Kreis, weißes Symbol)", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pick.launch("image/*") }) { Text("Eigenes Bild …") }
@@ -200,7 +283,8 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton({
-                val ok = createShortcut(ctx, file, title, shortcutIcon(file, custom))
+                val styled = nothingStyle && custom == null
+                val ok = createShortcut(ctx, file, title, shortcutIcon(file, custom, if (styled) 432 else 192, nothing = styled, adaptive = styled), adaptive = styled)
                 if (!ok) toast(ctx, "Dein Launcher unterstützt keine Verknüpfungen")
                 onDismiss()
             }) { Text("Hinzufügen") }
