@@ -171,8 +171,109 @@ private fun nothingIcon(f: File, size: Int, adaptive: Boolean): Bitmap {
     return bmp
 }
 
-fun shortcutIcon(f: File, custom: Bitmap?, size: Int = 192, nothing: Boolean = false, adaptive: Boolean = false): Bitmap = when {
-    custom != null -> centerCrop(custom, size)
+/** Settings of the cut-out of a own picture in the Nothing style. */
+class CutoutOpts(val sens: Float = 1f, val details: Boolean = false, val invert: Boolean = false)
+
+/**
+ * Own picture in the Nothing style: the subject is separated from the background and drawn in white on the dark disc.
+ * A transparent PNG uses its alpha channel. Otherwise the background colour is taken from the picture's border, and
+ * every pixel that differs enough from it (threshold by Otsu's method, scaled by [CutoutOpts.sens]) belongs to the subject.
+ */
+private fun nothingCutout(src: Bitmap, size: Int, adaptive: Boolean, o: CutoutOpts): Bitmap {
+    val n = 256
+    val sq = centerCrop(src, n)
+    val px = IntArray(n * n); sq.getPixels(px, 0, n, 0, 0, n, n)
+    val mask = FloatArray(n * n)
+    if (px.any { (it ushr 24) < 250 }) {
+        for (i in px.indices) mask[i] = (px[i] ushr 24) / 255f
+    } else {
+        fun med(sel: (Int) -> Int): Float {
+            val v = ArrayList<Int>()
+            for (k in 0 until n) for (t in 0..1) {
+                v.add(sel(px[t * n + k])); v.add(sel(px[(n - 1 - t) * n + k])); v.add(sel(px[k * n + t])); v.add(sel(px[k * n + n - 1 - t]))
+            }
+            v.sort(); return v[v.size / 2].toFloat()
+        }
+        val br = med { (it shr 16) and 255 }; val bg = med { (it shr 8) and 255 }; val bb = med { it and 255 }
+        val dist = FloatArray(n * n)
+        val hist = IntArray(443)
+        for (i in px.indices) {
+            val dr = ((px[i] shr 16) and 255) - br; val dg = ((px[i] shr 8) and 255) - bg; val db = (px[i] and 255) - bb
+            val d = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+            dist[i] = d; hist[d.toInt().coerceIn(0, 442)]++
+        }
+        // Otsu: the threshold that separates "like the background" from "different" best
+        val total = n * n.toFloat(); var sumAll = 0f
+        for (k in hist.indices) sumAll += k * hist[k]
+        var wB = 0f; var sumB = 0f; var best = -1f; var thr = 40f
+        for (k in hist.indices) {
+            wB += hist[k]; if (wB == 0f) continue
+            val wF = total - wB; if (wF == 0f) break
+            sumB += k * hist[k]
+            val mB = sumB / wB; val mF = (sumAll - sumB) / wF
+            val between = wB * wF * (mB - mF) * (mB - mF)
+            if (between > best) { best = between; thr = k.toFloat() }
+        }
+        val t = (thr * o.sens).coerceIn(10f, 300f)
+        for (i in mask.indices) mask[i] = ((dist[i] - t * 0.85f) / (t * 0.3f)).coerceIn(0f, 1f)
+        // specks smaller than 0.2 % of the picture are noise
+        val seen = BooleanArray(n * n); val stack = IntArray(n * n)
+        for (st in mask.indices) {
+            if (seen[st] || mask[st] < 0.5f) continue
+            var sp = 0; stack[sp++] = st; seen[st] = true
+            val comp = ArrayList<Int>()
+            while (sp > 0) {
+                val i = stack[--sp]; comp.add(i)
+                val x = i % n; val y = i / n
+                if (x > 0 && !seen[i - 1] && mask[i - 1] >= 0.5f) { seen[i - 1] = true; stack[sp++] = i - 1 }
+                if (x < n - 1 && !seen[i + 1] && mask[i + 1] >= 0.5f) { seen[i + 1] = true; stack[sp++] = i + 1 }
+                if (y > 0 && !seen[i - n] && mask[i - n] >= 0.5f) { seen[i - n] = true; stack[sp++] = i - n }
+                if (y < n - 1 && !seen[i + n] && mask[i + n] >= 0.5f) { seen[i + n] = true; stack[sp++] = i + n }
+            }
+            if (comp.size < n * n * 0.002f) comp.forEach { mask[it] = 0f }
+        }
+    }
+    if (o.invert) for (i in mask.indices) mask[i] = 1f - mask[i]
+    // bounding box of the subject
+    var x0 = n; var y0 = n; var x1 = -1; var y1 = -1
+    for (i in mask.indices) if (mask[i] >= 0.5f) { val x = i % n; val y = i / n; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    if (x1 < 0) return centerCrop(src, size)
+    val bw = x1 - x0 + 1; val bh = y1 - y0 + 1
+    // soften the edge a little, then build the white subject; with details its brightness follows the picture
+    val soft = FloatArray(n * n)
+    for (y in 1 until n - 1) for (x in 1 until n - 1) {
+        var a = 0f
+        for (dy in -1..1) for (dx in -1..1) a += mask[(y + dy) * n + x + dx]
+        soft[y * n + x] = a / 9f
+    }
+    var lo = 1f; var hi = 0f
+    fun lum(c: Int) = (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)) / 255f
+    if (o.details) for (i in px.indices) if (mask[i] >= 0.5f) { val l = lum(px[i]); if (l < lo) lo = l; if (l > hi) hi = l }
+    val fg = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+    val out = IntArray(bw * bh)
+    for (y in 0 until bh) for (x in 0 until bw) {
+        val i = (y + y0) * n + x + x0
+        val a = (soft[i] * 255f).toInt().coerceIn(0, 255)
+        val v = if (o.details && hi > lo + 0.02f) (0.35f + 0.65f * ((lum(px[i]) - lo) / (hi - lo)).coerceIn(0f, 1f)) else 1f
+        val g = (v * 255f).toInt()
+        out[y * bw + x] = (a shl 24) or (g shl 16) or (g shl 8) or g
+    }
+    fg.setPixels(out, 0, bw, 0, 0, bw, bh)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val s = size.toFloat()
+    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    p.color = 0xFF1B1B1B.toInt()
+    if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
+    val box = s * (if (adaptive) 0.42f else 0.58f)
+    val k = minOf(box / bw, box / bh)
+    val dw = bw * k; val dh = bh * k
+    c.drawBitmap(fg, null, RectF((s - dw) / 2, (s - dh) / 2, (s + dw) / 2, (s + dh) / 2), p)
+    return bmp
+}
+
+fun shortcutIcon(f: File, custom: Bitmap?, size: Int = 192, nothing: Boolean = false, adaptive: Boolean = false, cut: CutoutOpts = CutoutOpts()): Bitmap = when {
+    custom != null -> if (nothing) nothingCutout(custom, size, adaptive, cut) else centerCrop(custom, size)
     nothing -> nothingIcon(f, size, adaptive)
     f.isFile && f.ext in IMAGE_EXT -> loadBitmapScaled(f, 512)?.let { centerCrop(it, size) } ?: letterIcon(f, size)
     else -> letterIcon(f, size)
@@ -251,7 +352,11 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
     var cropSrc by remember { mutableStateOf<Bitmap?>(null) }
     cropSrc?.let { src -> CropDialog(src, { custom = it; cropSrc = null }, { cropSrc = null }) }
     var nothingStyle by remember { mutableStateOf(nothingDefault) }
-    val preview = remember(custom, nothingStyle) { shortcutIcon(file, custom, 128, nothing = nothingStyle) }
+    var sens by remember { mutableStateOf(1f) }
+    var details by remember { mutableStateOf(false) }
+    var invert by remember { mutableStateOf(false) }
+    val cut = CutoutOpts(sens, details, invert)
+    val preview = remember(custom, nothingStyle, sens, details, invert) { shortcutIcon(file, custom, 192, nothing = nothingStyle, cut = cut) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) cropSrc = runCatching {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -267,12 +372,24 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(preview.asImageBitmap(), null, Modifier.size(64.dp).clip(if (nothingStyle && custom == null) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(14.dp)))
+                    Image(preview.asImageBitmap(), null, Modifier.size(64.dp).clip(if (nothingStyle) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(14.dp)))
                     OutlinedTextField(title, { title = it }, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    androidx.compose.material3.Switch(nothingStyle, { nothingStyle = it }, enabled = custom == null)
-                    Text("Nothing-Stil (dunkler Kreis, weißes Symbol)", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.Switch(nothingStyle, { nothingStyle = it })
+                    Text(if (custom == null) "Nothing-Stil (dunkler Kreis, weißes Symbol)" else "Nothing-Stil (Motiv freistellen)", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                }
+                if (nothingStyle && custom != null) {
+                    Column {
+                        Text("Freistellung", style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.Slider(sens, { sens = it }, valueRange = 0.4f..1.8f)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            androidx.compose.material3.Switch(details, { details = it }); Text("Details behalten", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            androidx.compose.material3.Switch(invert, { invert = it }); Text("Umkehren (Hintergrund ↔ Motiv)", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pick.launch("image/*") }) { Text("Eigenes Bild …") }
@@ -283,8 +400,8 @@ fun ShortcutDialog(file: File, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton({
-                val styled = nothingStyle && custom == null
-                val ok = createShortcut(ctx, file, title, shortcutIcon(file, custom, if (styled) 432 else 192, nothing = styled, adaptive = styled), adaptive = styled)
+                val styled = nothingStyle
+                val ok = createShortcut(ctx, file, title, shortcutIcon(file, custom, if (styled) 432 else 192, nothing = styled, adaptive = styled, cut = cut), adaptive = styled)
                 if (!ok) toast(ctx, "Dein Launcher unterstützt keine Verknüpfungen")
                 onDismiss()
             }) { Text("Hinzufügen") }
