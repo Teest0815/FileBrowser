@@ -333,8 +333,12 @@ private class HostImpl(private val app: Context, private val id: String, private
     }
     override fun createShortcut(title: String, icon: Bitmap, request: android.os.Bundle?, adaptive: Boolean): Boolean {
         if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(app)) return false
-        val intent = Intent(app, ShortcutActivity::class.java).setAction(ACTION_OPEN_PLUGIN).putExtra("openPlugin", id).putExtra("title", title)
-        if (request != null) intent.putExtra("pluginRequest", android.os.Bundle(request))
+        // "viewUrl": the shortcut opens the address directly in the default app (browser) without going through this app
+        val view = request?.getString("viewUrl")
+        val intent = if (view != null) Intent(Intent.ACTION_VIEW, android.net.Uri.parse(view)).addCategory(Intent.CATEGORY_BROWSABLE)
+        else Intent(app, ShortcutActivity::class.java).setAction(ACTION_OPEN_PLUGIN).putExtra("openPlugin", id).putExtra("title", title).also {
+            if (request != null) it.putExtra("pluginRequest", android.os.Bundle(request))
+        }
         val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(app, "plugin-$id-${System.currentTimeMillis()}")
             .setShortLabel(title.take(24)).setLongLabel(title)
             .setIcon(if (adaptive) androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(icon) else androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))

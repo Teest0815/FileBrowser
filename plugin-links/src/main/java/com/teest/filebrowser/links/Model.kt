@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 
-class Link(val id: String, val title: String, val url: String)
+class Link(val id: String, val title: String, val url: String, val external: Boolean = false)
 
 /** UI state that outlives the screen (the plugin view is rebuilt every time it is opened). */
 object Links {
@@ -34,25 +34,25 @@ object LinkStore {
 
     fun load(): List<Link> = runCatching {
         val a = JSONArray(file().readText())
-        (0 until a.length()).map { val o = a.getJSONObject(it); Link(o.getString("id"), o.getString("title"), o.getString("url")) }
+        (0 until a.length()).map { val o = a.getJSONObject(it); Link(o.getString("id"), o.getString("title"), o.getString("url"), o.optBoolean("external", false)) }
     }.getOrDefault(emptyList())
 
     fun save(list: List<Link>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url)) }
+        list.forEach { a.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("external", it.external)) }
         file().writeText(a.toString())
         Links.rev++
     }
 
-    fun add(title: String, url: String, icon: Bitmap?): Link {
-        val l = Link(System.currentTimeMillis().toString(), title.ifBlank { host(url) }, url)
+    fun add(title: String, url: String, icon: Bitmap?, external: Boolean = false): Link {
+        val l = Link(System.currentTimeMillis().toString(), title.ifBlank { host(url) }, url, external)
         save(load() + l)
         if (icon != null) saveIcon(l.id, icon)
         return l
     }
 
     fun remove(id: String) { save(load().filter { it.id != id }); icon(id).delete() }
-    fun update(id: String, title: String, url: String) = save(load().map { if (it.id == id) Link(id, title.ifBlank { host(url) }, url) else it })
+    fun update(id: String, title: String, url: String, external: Boolean) = save(load().map { if (it.id == id) Link(id, title.ifBlank { host(url) }, url, external) else it })
     fun find(url: String): Link? = load().firstOrNull { sameUrl(it.url, url) }
 
     fun icon(id: String) = File(iconDir(), "$id.png")
@@ -123,14 +123,29 @@ fun monochrome(src: Bitmap): Bitmap {
  * With a picture: [photo] = the picture fills the whole icon (own picture); otherwise (website icon) it sits in the middle of the disc.
  * [mono] draws the picture as a white silhouette on the disc (Nothing style).
  */
-fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boolean, size: Int, adaptive: Boolean): Bitmap {
+fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boolean, size: Int, adaptive: Boolean, scale: Float = 1f): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val s = size.toFloat()
     val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     if (img != null && photo && !mono) {
-        val side = minOf(img.width, img.height)
+        val side0 = minOf(img.width, img.height)
+        val side = (side0 / scale.coerceAtLeast(1f)).toInt().coerceAtLeast(1) // scale > 1 zooms into the middle
         val sq = Bitmap.createBitmap(img, (img.width - side) / 2, (img.height - side) / 2, side, side)
+        if (scale < 1f) {
+            // smaller: the picture is a round tile in the middle of the dark disc
+            p.color = 0xFF1B1B1B.toInt()
+            if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
+            val d = s * (if (adaptive) 0.667f else 1f) * scale // adaptive icons show the middle two thirds
+            val r = RectF((s - d) / 2, (s - d) / 2, (s + d) / 2, (s + d) / 2)
+            val l = c.saveLayer(r, null)
+            c.drawCircle(s / 2, s / 2, d / 2, p)
+            p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(sq, null, r, p)
+            p.xfermode = null
+            c.restoreToCount(l)
+            return bmp
+        }
         val dst = RectF(0f, 0f, s, s)
         if (adaptive) c.drawBitmap(sq, null, dst, p)
         else {
@@ -147,7 +162,7 @@ fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boo
     if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
     if (img != null) {
         val draw = if (mono) monochrome(img) else img
-        val box = s * (if (adaptive) (if (mono) 0.42f else 0.40f) else (if (mono) 0.58f else 0.52f))
+        val box = s * (if (adaptive) (if (mono) 0.42f else 0.40f) else (if (mono) 0.58f else 0.52f)) * scale
         val k = minOf(box / draw.width, box / draw.height)
         val w = draw.width * k; val h = draw.height * k
         val q = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -160,7 +175,7 @@ fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boo
     p.textAlign = Paint.Align.CENTER
     p.typeface = android.graphics.Typeface.MONOSPACE
     p.isFakeBoldText = true
-    p.textSize = s * (if (adaptive) 0.34f else 0.46f)
+    p.textSize = s * (if (adaptive) 0.34f else 0.46f) * scale
     c.drawText(letter, s / 2, s / 2 - (p.descent() + p.ascent()) / 2f, p)
     return bmp
 }

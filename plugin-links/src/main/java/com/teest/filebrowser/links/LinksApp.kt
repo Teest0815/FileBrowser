@@ -66,6 +66,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,7 +154,7 @@ private fun ListScreen() {
                 }
                 items(list, key = { it.id }) { l ->
                     var menu by remember { mutableStateOf(false) }
-                    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Links.open(l.url) },
+                    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { openLink(ctx, l) },
                         color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -181,10 +182,10 @@ private fun ListScreen() {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
     }
-    if (add) LinkDialog("Link hinzufügen", null, { t, u, ic, _ -> LinkStore.add(t, normalize(u), ic); add = false }, { add = false })
+    if (add) LinkDialog("Link hinzufügen", null, { t, u, ic, _, ext -> LinkStore.add(t, normalize(u), ic, ext); add = false }, { add = false })
     edit?.let { l ->
-        LinkDialog("Link bearbeiten", l, { t, u, ic, reset ->
-            LinkStore.update(l.id, t, normalize(u))
+        LinkDialog("Link bearbeiten", l, { t, u, ic, reset, ext ->
+            LinkStore.update(l.id, t, normalize(u), ext)
             if (ic != null) LinkStore.saveIcon(l.id, ic) else if (reset) { LinkStore.icon(l.id).delete(); Links.rev++ }
             edit = null
         }, { edit = null })
@@ -207,11 +208,12 @@ private fun LinkBadge(l: Link, dp: Int) {
 }
 
 @Composable
-private fun LinkDialog(title: String, link: Link?, onSave: (String, String, Bitmap?, Boolean) -> Unit, onCancel: () -> Unit) {
+private fun LinkDialog(title: String, link: Link?, onSave: (String, String, Bitmap?, Boolean, Boolean) -> Unit, onCancel: () -> Unit) {
     var t by remember { mutableStateOf(link?.title ?: "") }
     var u by remember { mutableStateOf(link?.url ?: "") }
     var newIcon by remember { mutableStateOf<Bitmap?>(null) }
     var reset by remember { mutableStateOf(false) }
+    var external by remember { mutableStateOf(link?.external ?: false) }
     var picking by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -232,9 +234,12 @@ private fun LinkDialog(title: String, link: Link?, onSave: (String, String, Bitm
                     TextButton({ picking = true }) { Text("Symbol ändern …") }
                     if (current != null) TextButton({ newIcon = null; reset = true }) { Text("Zurücksetzen") }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(external, { external = it }); Text("Im Standardbrowser öffnen", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         },
-        confirmButton = { TextButton({ onSave(t, u, newIcon, reset) }, enabled = u.isNotBlank()) { Text("Speichern") } },
+        confirmButton = { TextButton({ onSave(t, u, newIcon, reset, external) }, enabled = u.isNotBlank()) { Text("Speichern") } },
         dismissButton = { TextButton(onCancel) { Text("Abbrechen") } },
     )
 }
@@ -247,9 +252,11 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
     var mono by remember { mutableStateOf(true) }    // white silhouette on the dark disc (Nothing style)
     var own by remember { mutableStateOf<Bitmap?>(null) }
     var picking by remember { mutableStateOf(false) }
-    val img = when (source) { 1 -> favicon; 2 -> own; else -> null }
-    val preview = remember(title, source, mono, own) { linkIcon(title, url, img, source == 2, mono, 192, false) }
+    var scale by remember { mutableStateOf(1f) }
     val saved = remember(url) { LinkStore.find(url) }
+    var external by remember { mutableStateOf(saved?.external ?: false) }
+    val img = when (source) { 1 -> favicon; 2 -> own; else -> null }
+    val preview = remember(title, source, mono, own, scale) { linkIcon(title, url, img, source == 2, mono, 192, false, scale) }
     if (picking) ImagePick({ picking = false }) { own = it; source = 2; picking = false }
     AlertDialog(
         onDismissRequest = onDone, title = { Text("Verknüpfung auf Startseite") },
@@ -269,14 +276,21 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
                     Switch(mono, { mono = it })
                     Text("Einfarbig weiß (Nothing-Stil)", style = MaterialTheme.typography.bodyMedium)
                 }
+                Column {
+                    Text("Größe des Symbols", style = MaterialTheme.typography.labelMedium)
+                    Slider(scale, { scale = it }, valueRange = 0.4f..1.5f)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(external, { external = it }); Text("Im Standardbrowser öffnen", style = MaterialTheme.typography.bodyMedium)
+                }
                 if (source == 2 && saved != null) Text("Das Bild wird auch als Symbol des gespeicherten Links verwendet.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton({
-                val req = Bundle().apply { putString("url", url) }
-                val icon = linkIcon(title, url, img, source == 2, mono, 432, true)
+                val req = Bundle().apply { putString(if (external) "viewUrl" else "url", url) }
+                val icon = linkIcon(title, url, img, source == 2, mono, 432, true, scale)
                 val ok = Kit.host.createShortcut(title.ifBlank { host(url) }, icon, req, true)
                 if (!ok) Kit.host.toast("Dein Launcher unterstützt keine Verknüpfungen")
                 else if (source == 2 && own != null && saved != null) LinkStore.saveIcon(saved.id, own!!)
@@ -458,6 +472,13 @@ private fun BrowserScreen(start: String) {
         )
     }
     if (shortcut) ShortcutDialog(title.ifBlank { host(url) }, url, favicon ?: saved?.let { LinkStore.loadIcon(it.id) }) { shortcut = false }
+}
+
+/** A saved link opens in this browser, or in the default browser if the link is set that way. */
+private fun openLink(ctx: Context, l: Link) {
+    if (l.external) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { Kit.host.toast("Kein Browser gefunden") }
+    else Links.open(l.url)
 }
 
 private fun share(ctx: Context, url: String) {
