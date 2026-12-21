@@ -166,8 +166,9 @@ private fun ListScreen() {
                     }
                 }
             }
-            ExtendedFloatingActionButton({ add = true }, Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Link") })
+            ExtendedFloatingActionButton(
+                text = { Text("Link") }, icon = { Icon(Icons.Filled.Add, null) }, onClick = { add = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
     }
     if (add) LinkDialog("Link hinzufügen", null, { t, u -> LinkStore.add(t, normalize(u), null); add = false }, { add = false })
