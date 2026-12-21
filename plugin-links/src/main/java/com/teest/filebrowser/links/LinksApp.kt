@@ -287,29 +287,42 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
     )
 }
 
-/** Choose one picture from a folder. */
+/** Choose one picture: folders and pictures are shown together, so the whole storage can be browsed inside the dialog. */
 @Composable
 private fun ImagePick(onDismiss: () -> Unit, onPick: (Bitmap) -> Unit) {
     val root = android.os.Environment.getExternalStorageDirectory()
     var folder by remember { mutableStateOf(Pick.folder?.let { File(it) }?.takeIf { it.isDirectory }
-        ?: File(root, "Pictures").takeIf { it.isDirectory } ?: File(root, "DCIM/Camera").takeIf { it.isDirectory } ?: root) }
-    val images = remember(folder) {
-        folder.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp") }
-            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        ?: File(root, "Pictures").takeIf { it.isDirectory } ?: File(root, "DCIM").takeIf { it.isDirectory } ?: root) }
+    val ext = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+    val entries = remember(folder) {
+        val all = folder.listFiles().orEmpty()
+        all.filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } +
+            all.filter { it.isFile && it.extension.lowercase() in ext }.sortedByDescending { it.lastModified() }
     }
+    val canUp = folder.path != root.path && folder.parentFile != null
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("Bild wählen") },
         text = {
             Column {
-                TextButton({
-                    Kit.host.pickFolder(folder.path, object : PathCallback { override fun onPath(path: String) { Pick.folder = path; folder = File(path) } })
-                }) { Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text(folder.name.ifBlank { "Speicher" }) }
-                if (images.isEmpty()) Text("Keine Bilder in diesem Ordner.", Modifier.padding(16.dp))
-                else LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(320.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(images, key = { it.path }) { f ->
-                        AsyncImage(f, null, Kit.imageLoader, Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
-                            .clickable { loadSquare(f, 512)?.let(onPick) ?: Kit.host.toast("Bild konnte nicht geladen werden") },
-                            contentScale = ContentScale.Crop)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ folder.parentFile?.let { folder = it; Pick.folder = it.path } }, enabled = canUp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Ordner nach oben") }
+                    Text(folder.name.ifBlank { "Speicher" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                }
+                if (entries.isEmpty()) Text("Keine Bilder oder Ordner hier.", Modifier.padding(16.dp))
+                else LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(340.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(entries, key = { it.path }) { f ->
+                        if (f.isDirectory) {
+                            Column(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { folder = f; Pick.folder = f.path }.padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Icon(Icons.Filled.FolderOpen, null, Modifier.size(32.dp))
+                                Text(f.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            }
+                        } else {
+                            AsyncImage(f, null, Kit.imageLoader, Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
+                                .clickable { loadSquare(f, 512)?.let(onPick) ?: Kit.host.toast("Bild konnte nicht geladen werden") },
+                                contentScale = ContentScale.Crop)
+                        }
                     }
                 }
             }
