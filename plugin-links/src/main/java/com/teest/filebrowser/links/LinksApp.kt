@@ -92,6 +92,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.teest.filebrowser.pluginapi.PathCallback
+import java.io.File
 import com.teest.filebrowser.kit.Kit
 import com.teest.filebrowser.kit.KitBackHandler
 import com.teest.filebrowser.kit.KitScreen
@@ -171,8 +181,14 @@ private fun ListScreen() {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
     }
-    if (add) LinkDialog("Link hinzufügen", null, { t, u -> LinkStore.add(t, normalize(u), null); add = false }, { add = false })
-    edit?.let { l -> LinkDialog("Link bearbeiten", l, { t, u -> LinkStore.update(l.id, t, normalize(u)); edit = null }, { edit = null }) }
+    if (add) LinkDialog("Link hinzufügen", null, { t, u, ic, _ -> LinkStore.add(t, normalize(u), ic); add = false }, { add = false })
+    edit?.let { l ->
+        LinkDialog("Link bearbeiten", l, { t, u, ic, reset ->
+            LinkStore.update(l.id, t, normalize(u))
+            if (ic != null) LinkStore.saveIcon(l.id, ic) else if (reset) { LinkStore.icon(l.id).delete(); Links.rev++ }
+            edit = null
+        }, { edit = null })
+    }
     shortcutFor?.let { l -> ShortcutDialog(l.title, l.url, LinkStore.loadIcon(l.id)) { shortcutFor = null } }
     delete?.let { l ->
         AlertDialog({ delete = null }, title = { Text("Link löschen?") }, text = { Text(l.title) },
@@ -185,17 +201,22 @@ private fun ListScreen() {
 private fun LinkBadge(l: Link, dp: Int) {
     val bmp = remember(l.id, Links.rev) { LinkStore.loadIcon(l.id) }
     Box(Modifier.size(dp.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF1B1B1B)), contentAlignment = Alignment.Center) {
-        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size((dp * 0.6f).dp))
+        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size((dp * (if (bmp.width >= 200) 1f else 0.6f)).dp))
         else Text(host(l.url).take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun LinkDialog(title: String, link: Link?, onSave: (String, String) -> Unit, onCancel: () -> Unit) {
+private fun LinkDialog(title: String, link: Link?, onSave: (String, String, Bitmap?, Boolean) -> Unit, onCancel: () -> Unit) {
     var t by remember { mutableStateOf(link?.title ?: "") }
     var u by remember { mutableStateOf(link?.url ?: "") }
+    var newIcon by remember { mutableStateOf<Bitmap?>(null) }
+    var reset by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    if (picking) ImagePick({ picking = false }) { newIcon = it; reset = false; picking = false }
+    val current = newIcon ?: if (reset) null else link?.let { LinkStore.loadIcon(it.id) }
     AlertDialog(
         onDismissRequest = onCancel, title = { Text(title) },
         text = {
@@ -203,9 +224,17 @@ private fun LinkDialog(title: String, link: Link?, onSave: (String, String) -> U
                 OutlinedTextField(u, { u = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text("Adresse") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))
                 OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name (optional)") })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF1B1B1B)), contentAlignment = Alignment.Center) {
+                        if (current != null) Image(current.asImageBitmap(), null, Modifier.fillMaxSize().padding(if (newIcon != null) 0.dp else 8.dp))
+                        else Text(host(u).take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton({ picking = true }) { Text("Symbol ändern …") }
+                    if (current != null) TextButton({ newIcon = null; reset = true }) { Text("Zurücksetzen") }
+                }
             }
         },
-        confirmButton = { TextButton({ onSave(t, u) }, enabled = u.isNotBlank()) { Text("Speichern") } },
+        confirmButton = { TextButton({ onSave(t, u, newIcon, reset) }, enabled = u.isNotBlank()) { Text("Speichern") } },
         dismissButton = { TextButton(onCancel) { Text("Abbrechen") } },
     )
 }
@@ -213,10 +242,15 @@ private fun LinkDialog(title: String, link: Link?, onSave: (String, String) -> U
 /** Pins a home-screen shortcut that opens [url] in this browser. */
 @Composable
 private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone: () -> Unit) {
-    val ctx = hostContext()
     var title by remember { mutableStateOf(title0) }
-    var nothing by remember { mutableStateOf(true) }
-    val preview = remember(title, nothing) { linkIcon(title, url, favicon, nothing || favicon == null, 192, false) }
+    var source by remember { mutableStateOf(0) }     // 0 letter, 1 website icon, 2 own picture
+    var mono by remember { mutableStateOf(true) }    // white silhouette on the dark disc (Nothing style)
+    var own by remember { mutableStateOf<Bitmap?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val img = when (source) { 1 -> favicon; 2 -> own; else -> null }
+    val preview = remember(title, source, mono, own) { linkIcon(title, url, img, source == 2, mono, 192, false) }
+    val saved = remember(url) { LinkStore.find(url) }
+    if (picking) ImagePick({ picking = false }) { own = it; source = 2; picking = false }
     AlertDialog(
         onDismissRequest = onDone, title = { Text("Verknüpfung auf Startseite") },
         text = {
@@ -225,23 +259,62 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
                     Image(preview.asImageBitmap(), null, Modifier.size(64.dp).clip(CircleShape))
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Titel") })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Switch(nothing || favicon == null, { nothing = it }, enabled = favicon != null)
-                    Text(if (favicon == null) "Nothing-Stil (kein Favicon vorhanden)" else "Nothing-Stil (Buchstabe statt Favicon)",
-                        style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(source == 0, { source = 0 }, { Text("Buchstabe") })
+                    FilterChip(source == 1, { source = 1 }, { Text("Website") }, enabled = favicon != null)
+                    FilterChip(source == 2, { if (own == null) picking = true else source = 2 }, { Text("Bild") })
                 }
+                if (source == 2) TextButton({ picking = true }) { Text(if (own == null) "Bild wählen …" else "Anderes Bild …") }
+                if (source != 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(mono, { mono = it })
+                    Text("Einfarbig weiß (Nothing-Stil)", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (source == 2 && saved != null) Text("Das Bild wird auch als Symbol des gespeicherten Links verwendet.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton({
-                val styled = nothing || favicon == null
                 val req = Bundle().apply { putString("url", url) }
-                val ok = Kit.host.createShortcut(title.ifBlank { host(url) }, linkIcon(title, url, favicon, styled, 432, true), req, true)
+                val icon = linkIcon(title, url, img, source == 2, mono, 432, true)
+                val ok = Kit.host.createShortcut(title.ifBlank { host(url) }, icon, req, true)
                 if (!ok) Kit.host.toast("Dein Launcher unterstützt keine Verknüpfungen")
+                else if (source == 2 && own != null && saved != null) LinkStore.saveIcon(saved.id, own!!)
                 onDone()
-            }) { Text("Hinzufügen") }
+            }, enabled = source != 2 || own != null) { Text("Hinzufügen") }
         },
         dismissButton = { TextButton(onDone) { Text("Abbrechen") } },
+    )
+}
+
+/** Choose one picture from a folder. */
+@Composable
+private fun ImagePick(onDismiss: () -> Unit, onPick: (Bitmap) -> Unit) {
+    val root = android.os.Environment.getExternalStorageDirectory()
+    var folder by remember { mutableStateOf(Pick.folder?.let { File(it) }?.takeIf { it.isDirectory }
+        ?: File(root, "Pictures").takeIf { it.isDirectory } ?: File(root, "DCIM/Camera").takeIf { it.isDirectory } ?: root) }
+    val images = remember(folder) {
+        folder.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp") }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Bild wählen") },
+        text = {
+            Column {
+                TextButton({
+                    Kit.host.pickFolder(folder.path, object : PathCallback { override fun onPath(path: String) { Pick.folder = path; folder = File(path) } })
+                }) { Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text(folder.name.ifBlank { "Speicher" }) }
+                if (images.isEmpty()) Text("Keine Bilder in diesem Ordner.", Modifier.padding(16.dp))
+                else LazyVerticalGrid(GridCells.Fixed(3), Modifier.height(320.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(images, key = { it.path }) { f ->
+                        AsyncImage(f, null, Kit.imageLoader, Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
+                            .clickable { loadSquare(f, 512)?.let(onPick) ?: Kit.host.toast("Bild konnte nicht geladen werden") },
+                            contentScale = ContentScale.Crop)
+                    }
+                }
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Abbrechen") } },
     )
 }
 

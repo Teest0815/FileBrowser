@@ -73,19 +73,86 @@ fun normalize(input: String): String {
     return if (looksLikeHost) "https://$s" else "https://duckduckgo.com/?q=" + URLEncoder.encode(s, "UTF-8")
 }
 
-/** Icon for a home-screen shortcut. [nothing]: dark disc with the white first letter; otherwise the favicon on a dark disc. */
-fun linkIcon(title: String, url: String, favicon: Bitmap?, nothing: Boolean, size: Int, adaptive: Boolean): Bitmap {
+/** Last folder used to pick a picture. */
+object Pick { var folder: String? = null }
+
+/** A picture file, decoded at a sensible size and cut to a centred square. */
+fun loadSquare(f: File, size: Int): Bitmap? = runCatching {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, o)
+    var sample = 1
+    while (o.outWidth / sample > size * 2 || o.outHeight / sample > size * 2) sample *= 2
+    val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val side = minOf(b.width, b.height)
+    Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side), size, size, true)
+}.getOrNull()
+
+/**
+ * The picture as a white silhouette (alpha only), the way the Nothing launcher draws app icons. A transparent picture uses its
+ * alpha; otherwise everything that differs from the background colour (median of the border) counts as the motif.
+ * Returns the picture unchanged if no clear motif is found.
+ */
+fun monochrome(src: Bitmap): Bitmap {
+    val n = 128
+    val b = Bitmap.createScaledBitmap(src, n, n, true)
+    val px = IntArray(n * n); b.getPixels(px, 0, n, 0, 0, n, n)
+    val mask = FloatArray(n * n)
+    if (px.any { (it ushr 24) < 250 }) {
+        for (i in px.indices) mask[i] = (px[i] ushr 24) / 255f
+    } else {
+        fun med(sel: (Int) -> Int): Int {
+            val v = ArrayList<Int>()
+            for (k in 0 until n) { v.add(sel(px[k])); v.add(sel(px[(n - 1) * n + k])); v.add(sel(px[k * n])); v.add(sel(px[k * n + n - 1])) }
+            v.sort(); return v[v.size / 2]
+        }
+        val br = med { (it shr 16) and 255 }; val bg = med { (it shr 8) and 255 }; val bb = med { it and 255 }
+        for (i in px.indices) {
+            val dr = ((px[i] shr 16) and 255) - br; val dg = ((px[i] shr 8) and 255) - bg; val db = (px[i] and 255) - bb
+            val d = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toFloat())
+            mask[i] = ((d - 30f) / 40f).coerceIn(0f, 1f)
+        }
+    }
+    val cover = mask.count { it > 0.5f } / mask.size.toFloat()
+    if (cover < 0.02f || cover > 0.85f) return src
+    val out = IntArray(n * n) { (((mask[it] * 255f).toInt().coerceIn(0, 255)) shl 24) or 0xFFFFFF }
+    return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
+}
+
+/**
+ * Icon for a home-screen shortcut: [img] null = the white first letter of the site on a dark disc.
+ * With a picture: [photo] = the picture fills the whole icon (own picture); otherwise (website icon) it sits in the middle of the disc.
+ * [mono] draws the picture as a white silhouette on the disc (Nothing style).
+ */
+fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boolean, size: Int, adaptive: Boolean): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val s = size.toFloat()
     val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    if (img != null && photo && !mono) {
+        val side = minOf(img.width, img.height)
+        val sq = Bitmap.createBitmap(img, (img.width - side) / 2, (img.height - side) / 2, side, side)
+        val dst = RectF(0f, 0f, s, s)
+        if (adaptive) c.drawBitmap(sq, null, dst, p)
+        else {
+            val l = c.saveLayer(dst, null)
+            c.drawCircle(s / 2, s / 2, s / 2, p)
+            p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(sq, null, dst, p)
+            p.xfermode = null
+            c.restoreToCount(l)
+        }
+        return bmp
+    }
     p.color = 0xFF1B1B1B.toInt()
     if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
-    if (!nothing && favicon != null) {
-        val box = s * (if (adaptive) 0.40f else 0.52f)
-        val k = minOf(box / favicon.width, box / favicon.height)
-        val w = favicon.width * k; val h = favicon.height * k
-        c.drawBitmap(favicon, null, RectF((s - w) / 2, (s - h) / 2, (s + w) / 2, (s + h) / 2), p)
+    if (img != null) {
+        val draw = if (mono) monochrome(img) else img
+        val box = s * (if (adaptive) (if (mono) 0.42f else 0.40f) else (if (mono) 0.58f else 0.52f))
+        val k = minOf(box / draw.width, box / draw.height)
+        val w = draw.width * k; val h = draw.height * k
+        val q = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (mono) q.colorFilter = android.graphics.PorterDuffColorFilter(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+        c.drawBitmap(draw, null, RectF((s - w) / 2, (s - h) / 2, (s + w) / 2, (s + h) / 2), q)
         return bmp
     }
     val letter = (host(url).firstOrNull() ?: title.firstOrNull() ?: '?').uppercaseChar().toString()
