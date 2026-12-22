@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -173,7 +174,14 @@ fun ScrollThumbBox(
     onSeekEnd: () -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val thumbColor = LocalThumbColor.current ?: MaterialTheme.colorScheme.primary
+    val bgNow = LocalThumbBg.current ?: MaterialTheme.colorScheme.background
+    val thumbColor = LocalThumbColor.current ?: run {
+        // the accent colour, unless it would vanish on this background (e.g. a dark accent on black): then light on dark / dark on light
+        val acc = MaterialTheme.colorScheme.primary
+        val l1 = acc.luminance() + 0.05f; val l2 = bgNow.luminance() + 0.05f
+        val ratio = maxOf(l1, l2) / minOf(l1, l2)
+        if (ratio >= 3f) acc else if (bgNow.luminance() < 0.5f) Color(0xFFE6E6E6) else Color(0xFF2A2A2A)
+    }
     var boxH by remember { mutableStateOf(0f) }
     var shown by remember { mutableStateOf(false) }
     var fast by remember { mutableStateOf(false) }
@@ -303,6 +311,9 @@ fun LazyScrollThumb(
 
 /** Colour of the scroll bar; null = the accent colour. The PDF viewer sets it when the accent would vanish on the page. */
 val LocalThumbColor = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+
+/** The colour behind the scroll bar when it is not the theme background (viewers with a black page). */
+val LocalThumbBg = androidx.compose.runtime.compositionLocalOf<Color?> { null }
 
 /** True while a scroll bar is being dragged: lists switch their item animations off so they really scroll. */
 object ThumbDrag { var active by androidx.compose.runtime.mutableStateOf(false) }

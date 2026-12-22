@@ -310,7 +310,7 @@ fun GlassScaffold(
         )
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides with(dens) { barH.toDp() }, LocalBarGlass provides backdrop) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalBarInset provides with(dens) { barH.toDp() }, LocalBarGlass provides backdrop, LocalThumbBg provides containerColor) {
                     if (ready) content(inner)
                 }
             }
