@@ -656,16 +656,21 @@ private fun PdfPageContent(
                 kotlin.math.floor((-top) / dh * 16f).toInt() - 1, kotlin.math.ceil((h - top) / dh * 16f).toInt() + 1,
             )
         } }
-        val shownLines = remember(textLines, visKey) {
-            textLines.filter { it.r * 16f >= visKey[0] && it.l * 16f <= visKey[1] && it.b * 16f >= visKey[2] && it.t * 16f <= visKey[3] }
+        val lineGroups = remember(textLines) { groupWords(textLines) }
+        val shownGroups = remember(lineGroups, visKey) {
+            lineGroups.filter { g ->
+                g.maxOf { it.r } * 16f >= visKey[0] && g.minOf { it.l } * 16f <= visKey[1] &&
+                    g.maxOf { it.b } * 16f >= visKey[2] && g.minOf { it.t } * 16f <= visKey[3]
+            }
         }
-        if (shownLines.isNotEmpty()) androidx.compose.runtime.key(selKey) {
+        if (shownGroups.isNotEmpty()) androidx.compose.runtime.key(selKey) {
             PlacedTextOverlay(
-                shownLines,
+                emptyList(),
                 { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
                 pw * fit * layoutScale, ph * fit * layoutScale,
                 extraScale = { scale / layoutScale },
                 lift = 0.32f,
+                groups = shownGroups,
             )
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }

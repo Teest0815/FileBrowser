@@ -306,7 +306,8 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         if (textLines.isNotEmpty() && dd != null && quarterTurns % 4 == 0 && angle == 0f) {
             val iw = dd.first.toFloat(); val ih = dd.second.toFloat()
             val sc = minOf(w / iw, h / ih) * scale
-            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc)
+            val ocrGroups = remember(textLines) { textLines.map { listOf(it) } }
+            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc, groups = ocrGroups)
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
     }
