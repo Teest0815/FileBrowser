@@ -76,6 +76,7 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -439,7 +440,18 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
                     if (down.position.x > size.width - thumbZone) return@awaitEachGesture
                     val start = b.topLeft + down.position
                     val key = state.rowRects.entries.firstOrNull { it.value.contains(start) }?.key ?: return@awaitEachGesture
-                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    // own wait for the long press: the row's click handling has already consumed the touch, which makes the
+                    // ready-made awaitLongPressOrCancellation give up at once
+                    val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var done = false
+                        while (!done) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id }
+                            if (ch == null || !ch.pressed || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) done = true
+                        }
+                        true
+                    }
+                    if (cancelled != null) return@awaitEachGesture // lifted or moved (scrolling) before the long press
                     beginRowDrag(state, File(key), b.topLeft + down.position)
                     try {
                         while (true) {
