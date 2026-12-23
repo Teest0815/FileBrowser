@@ -15,6 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -100,55 +105,105 @@ fun loadOutline(ctx: Context, file: File): List<TocItem> = runCatching {
 fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, onGo: (Int) -> Unit, onClose: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     val toc by produceState<List<TocItem>?>(null, file) { value = withContext(Dispatchers.IO) { loadOutline(ctx, file) } }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(tab == 0, { tab = 0 }, { Text("Lesezeichen") })
-                FilterChip(tab == 1, { tab = 1 }, { Text("Inhalt") })
-                FilterChip(tab == 2, { tab = 2 }, { Text("Seiten") })
-            }
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().height(380.dp)) {
-                if (tab == 0) {
-                    if (bookmarks.isEmpty()) Text("Noch keine Lesezeichen. Im Menü „Lesezeichen setzen“ wählen, um die aktuelle Seite zu merken.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else LazyColumn {
-                        items(bookmarks.sorted()) { p ->
-                            Row(Modifier.fillMaxWidth().clickable { onGo(p) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Bookmark, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text("Seite ${p + 1}", Modifier.padding(start = 12.dp))
-                            }
-                        }
+    val src = remember(file) { PdfThumbSource(file) }
+    DisposableEffect(src) { onDispose { src.close() } }
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(
+            Modifier.fillMaxWidth(0.92f).widthIn(max = 440.dp).height(560.dp),
+            shape = RoundedCornerShape(28.dp), color = cs.surface, tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Navigation", style = MaterialTheme.typography.titleLarge)
+                        Text("Seite ${current + 1}" + if (src.count > 0) " von ${src.count}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
-                } else if (tab == 2) {
-                    PdfThumbGrid(file, bookmarks, current, onGo)
-                } else {
-                    val t = toc
-                    when {
-                        t == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { AppCircularProgress() }
-                        t.isEmpty() -> Text("Dieses PDF enthält kein Inhaltsverzeichnis.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else -> LazyColumn {
-                            items(t) { e ->
-                                Row(Modifier.fillMaxWidth().clickable { onGo(e.page) }.padding(start = (e.level * 16).dp, top = 10.dp, bottom = 10.dp)) {
-                                    Text(e.title.ifBlank { "–" }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        style = if (e.level == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
-                                    Text("${e.page + 1}", Modifier.padding(start = 12.dp, end = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
+                    androidx.compose.material3.IconButton(onClose) { Icon(Icons.Filled.Close, "Schließen") }
+                }
+                // segmented tabs, all the same width
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(50)).background(cs.surfaceVariant.copy(alpha = 0.6f)).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(Triple(0, "Lesezeichen", Icons.Filled.Bookmark), Triple(1, "Inhalt", Icons.Filled.MenuBook), Triple(2, "Seiten", Icons.Filled.GridView)).forEach { (i, label, icon) ->
+                        val on = tab == i
+                        val bg by androidx.compose.animation.animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "tabBg")
+                        val fg = if (on) cs.onPrimaryContainer else cs.onSurfaceVariant
+                        Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(bg).clickable { tab = i }.padding(vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(icon, null, Modifier.size(16.dp), tint = fg)
+                            Text(label, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
                         }
                     }
                 }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
+                    when (tab) {
+                        0 -> if (bookmarks.isEmpty()) IndexEmpty(Icons.Filled.Bookmark, "Noch keine Lesezeichen",
+                                "Im Menü „Lesezeichen setzen“ wählen, um die aktuelle Seite zu merken.")
+                            else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+                                items(bookmarks.sorted()) { p ->
+                                    val bmp by produceState<Bitmap?>(null, p) { value = withContext(Dispatchers.IO) { src.get(p) } }
+                                    val here = p == current
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                        .background(if (here) cs.primaryContainer.copy(alpha = 0.55f) else cs.surfaceVariant.copy(alpha = 0.4f))
+                                        .clickable { onGo(p) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(width = 44.dp, height = 60.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFEDEDED)), contentAlignment = Alignment.Center) {
+                                            bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }
+                                        }
+                                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                            Text("Seite ${p + 1}", style = MaterialTheme.typography.titleMedium)
+                                            Text(if (here) "Du bist hier" else "Lesezeichen", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                        }
+                                        Icon(Icons.Filled.Bookmark, null, Modifier.size(22.dp), tint = cs.primary)
+                                    }
+                                }
+                            }
+                        1 -> {
+                            val t = toc
+                            when {
+                                t == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
+                                t.isEmpty() -> IndexEmpty(Icons.Filled.MenuBook, "Kein Inhaltsverzeichnis", "Dieses PDF enthält keine Kapitelstruktur.")
+                                else -> {
+                                    val cur = t.indexOfLast { it.page <= current }
+                                    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+                                        itemsIndexed(t) { idx, e ->
+                                            val here = idx == cur
+                                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+                                                .background(if (here) cs.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+                                                .clickable { onGo(e.page) }
+                                                .padding(start = (10 + e.level * 18).dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                Text(e.title.ifBlank { "–" }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                    style = if (e.level == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                                                    color = if (e.level == 0 || here) cs.onSurface else cs.onSurfaceVariant)
+                                                Text("${e.page + 1}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge,
+                                                    color = if (here) cs.primary else cs.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> PdfThumbGrid(src, bookmarks, current, onGo)
+                    }
+                }
             }
-        },
-        confirmButton = { TextButton(onClose) { Text("Schließen") } },
-    )
+        }
+    }
 }
 
+@Composable
+private fun IndexEmpty(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+        Text(title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
 
 /** Own renderer for the thumbnails, so the viewer's renderer is not blocked. */
-private class PdfThumbSource(file: File) {
+class PdfThumbSource(file: File) {
     private val pfd: ParcelFileDescriptor? = runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
     private val r: PdfRenderer? = pfd?.let { runCatching { PdfRenderer(it) }.getOrNull() }
     val count: Int = r?.pageCount ?: 0
@@ -173,9 +228,7 @@ private class PdfThumbSource(file: File) {
 }
 
 @Composable
-private fun PdfThumbGrid(file: File, bookmarks: Set<Int>, current: Int, onGo: (Int) -> Unit) {
-    val src = remember(file) { PdfThumbSource(file) }
-    DisposableEffect(src) { onDispose { src.close() } }
+private fun PdfThumbGrid(src: PdfThumbSource, bookmarks: Set<Int>, current: Int, onGo: (Int) -> Unit) {
     val grid = rememberLazyGridState()
     LaunchedEffect(src) { if (src.count > 0) grid.scrollToItem((current / 3 * 3 - 3).coerceAtLeast(0)) }
     if (src.count == 0) {
