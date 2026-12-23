@@ -410,6 +410,7 @@ fun FileTile(f: File, state: AppState, onClick: () -> Unit, modifier: Modifier =
 /** Long press on a row (called by the list, which owns the gesture so that it survives the row scrolling out of view). */
 fun beginRowDrag(state: AppState, f: File, pos: androidx.compose.ui.geometry.Offset) {
     state.dragPos = pos
+    state.dropTarget = null; state.rangeSelecting = false; state.rangeAnchor = null; state.dragFiles = emptyList()
     if (f in state.selected) {
         // an item that is already selected: move the selection (onto a folder or to the other pane)
         state.dragFiles = state.selected.toList()
@@ -431,7 +432,7 @@ fun moveRowDrag(state: AppState, pos: androidx.compose.ui.geometry.Offset) {
 }
 
 fun endRowDrag(state: AppState) {
-    if (state.rangeSelecting) { state.rangeSelecting = false; state.rangeAnchor = null; return }
+    if (state.rangeSelecting) { state.rangeSelecting = false; state.rangeAnchor = null; state.dragFiles = emptyList(); state.dropTarget = null; return }
     val files = state.dragFiles
     val target = state.dropTarget
     state.dragFiles = emptyList(); state.dropTarget = null
@@ -507,7 +508,8 @@ fun FileRow(
                 if (draggable) {
                     val r = it.boundsInWindow()
                     // only the rows of the pane that is on screen (the other pager page sits to the right of it)
-                    if (r.left < it.findRootCoordinates().size.width / 2f) {
+                    val rootW = it.findRootCoordinates().size.width
+                    if (r.right > rootW * 0.1f && r.left < rootW * 0.9f) {
                         state.rowRects[f.path] = r
                         if (f.isDirectory) state.folderRects[f.path] = r
                     } else { state.rowRects.remove(f.path); state.folderRects.remove(f.path) }

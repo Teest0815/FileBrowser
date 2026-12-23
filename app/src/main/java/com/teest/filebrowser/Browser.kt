@@ -430,7 +430,7 @@ private fun DirList(state: AppState, recents: RecentStore, idx: Int, d: File) {
     val listBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { listBounds[0] = it.boundsInWindow() }
-            .pointerInput(shown) {
+            .pointerInput(Unit) {
                 // The long press + drag belongs to the list, not to a row: a row that scrolls out of view is removed
                 // from the composition and would end its gesture, which stopped the selecting / dragging halfway.
                 val thumbZone = 40.dp.toPx()
