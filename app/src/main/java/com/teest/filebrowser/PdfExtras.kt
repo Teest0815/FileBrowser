@@ -34,6 +34,26 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.background
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 
 /** Remembers per PDF where you stopped reading and which pages you bookmarked. */
 object PdfMemory {
@@ -86,6 +106,7 @@ fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(tab == 0, { tab = 0 }, { Text("Lesezeichen") })
                 FilterChip(tab == 1, { tab = 1 }, { Text("Inhalt") })
+                FilterChip(tab == 2, { tab = 2 }, { Text("Seiten") })
             }
         },
         text = {
@@ -101,6 +122,8 @@ fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, 
                             }
                         }
                     }
+                } else if (tab == 2) {
+                    PdfThumbGrid(file, bookmarks, current, onGo)
                 } else {
                     val t = toc
                     when {
@@ -121,4 +144,60 @@ fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, 
         },
         confirmButton = { TextButton(onClose) { Text("Schließen") } },
     )
+}
+
+
+/** Own renderer for the thumbnails, so the viewer's renderer is not blocked. */
+private class ThumbSource(file: File) {
+    private val pfd: ParcelFileDescriptor? = runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+    private val r: PdfRenderer? = pfd?.let { runCatching { PdfRenderer(it) }.getOrNull() }
+    val count: Int = r?.pageCount ?: 0
+    private val cache = object : android.util.LruCache<Int, Bitmap>(80) {}
+
+    @Synchronized fun get(i: Int): Bitmap? {
+        cache.get(i)?.let { return it }
+        val rr = r ?: return null
+        return runCatching {
+            rr.openPage(i).use { p ->
+                val w = 240
+                val h = (w * p.height / p.width.toFloat()).toInt().coerceAtLeast(1)
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                b.eraseColor(android.graphics.Color.WHITE)
+                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                b
+            }
+        }.getOrNull()?.also { cache.put(i, it) }
+    }
+
+    @Synchronized fun close() { runCatching { r?.close() }; runCatching { pfd?.close() }; cache.evictAll() }
+}
+
+@Composable
+private fun PdfThumbGrid(file: File, bookmarks: Set<Int>, current: Int, onGo: (Int) -> Unit) {
+    val src = remember(file) { ThumbSource(file) }
+    DisposableEffect(src) { onDispose { src.close() } }
+    val grid = rememberLazyGridState()
+    LaunchedEffect(src) { if (src.count > 0) grid.scrollToItem((current / 3 * 3 - 3).coerceAtLeast(0)) }
+    if (src.count == 0) {
+        Text("Vorschau nicht möglich.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), state = grid,
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(src.count) { i ->
+            val bmp by produceState<Bitmap?>(null, i) { value = withContext(Dispatchers.IO) { src.get(i) } }
+            val shape = RoundedCornerShape(6.dp)
+            val sel = i == current
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().aspectRatio(0.72f).clip(shape).background(Color(0xFFEDEDED))
+                    .border(BorderStroke(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant), shape)
+                    .clickable { onGo(i) }, contentAlignment = Alignment.Center) {
+                    bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    if (i in bookmarks) Icon(Icons.Filled.Bookmark, null, Modifier.align(Alignment.TopEnd).size(20.dp).padding(2.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
+            }
+        }
+    }
 }
