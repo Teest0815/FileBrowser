@@ -148,7 +148,7 @@ fun PdfIndexDialog(ctx: Context, file: File, bookmarks: Set<Int>, current: Int, 
 
 
 /** Own renderer for the thumbnails, so the viewer's renderer is not blocked. */
-private class ThumbSource(file: File) {
+private class PdfThumbSource(file: File) {
     private val pfd: ParcelFileDescriptor? = runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
     private val r: PdfRenderer? = pfd?.let { runCatching { PdfRenderer(it) }.getOrNull() }
     val count: Int = r?.pageCount ?: 0
@@ -174,7 +174,7 @@ private class ThumbSource(file: File) {
 
 @Composable
 private fun PdfThumbGrid(file: File, bookmarks: Set<Int>, current: Int, onGo: (Int) -> Unit) {
-    val src = remember(file) { ThumbSource(file) }
+    val src = remember(file) { PdfThumbSource(file) }
     DisposableEffect(src) { onDispose { src.close() } }
     val grid = rememberLazyGridState()
     LaunchedEffect(src) { if (src.count > 0) grid.scrollToItem((current / 3 * 3 - 3).coerceAtLeast(0)) }
