@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.em
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -133,17 +134,18 @@ fun TextOverlay(lines: List<TextLine>, wPx: Float, hPx: Float, lift: Float = 0.0
                     // width with a letter spacing, and the gaps between the words are matched the same way
                     val sizes = g.indices.map { i -> if (refs[i] > 0f) 100f * (g[i].r - g[i].l) * wPx / refs[i] else lh * 0.8f }.sorted()
                     val fs = sizes[sizes.size / 2].coerceIn(lh * 0.15f, lh * 3f)
-                    val text = remember(g, wPx, hPx) {
+                    // spacings in em: the text stays the same at every zoom (only the font size changes), so a selection survives zooming
+                    val text = remember(g) {
                         androidx.compose.ui.text.buildAnnotatedString {
                             g.forEachIndexed { i, w ->
                                 val wordW = (w.r - w.l) * wPx
                                 val natural = refs[i] * fs / 100f
                                 val ls = ((wordW - natural) / w.text.length).coerceIn(-fs * 0.5f, fs * 2f)
-                                withStyle(androidx.compose.ui.text.SpanStyle(letterSpacing = with(d) { ls.toSp() })) { append(w.text) }
+                                withStyle(androidx.compose.ui.text.SpanStyle(letterSpacing = (ls / fs).em)) { append(w.text) }
                                 if (i < g.lastIndex) {
                                     val gap = (g[i + 1].l - w.r) * wPx
                                     val sp = (gap - spaceRef * fs / 100f).coerceIn(-fs, fs * 6f)
-                                    withStyle(androidx.compose.ui.text.SpanStyle(letterSpacing = with(d) { sp.toSp() })) { append(" ") }
+                                    withStyle(androidx.compose.ui.text.SpanStyle(letterSpacing = (sp / fs).em)) { append(" ") }
                                 } else append(if (w.eol) "\n" else " ")
                             }
                         }

@@ -448,10 +448,6 @@ private fun PdfPageContent(
     var offX by remember(fitMode) { mutableFloatStateOf(0f) }
     var offY by remember(fitMode) { mutableFloatStateOf(0f) }
     var tile by remember(fitMode) { mutableStateOf<PdfTile?>(null) }
-    // The text layer for selecting is laid out at the zoom of the last pause; while pinching it is only stretched (cheap),
-    // and laid out again at the new size once the gesture rests. Laying out hundreds of words every frame is what made zooming lag.
-    var layoutScale by remember(fitMode) { mutableFloatStateOf(1f) }
-    LaunchedEffect(scale, fitMode) { delay(160); layoutScale = scale }
     var annotated by remember(index) { mutableStateOf(false) }
 
     // base render: exactly the displayed pixel size at zoom 1 -> crisp text and lines without resampling
@@ -667,8 +663,7 @@ private fun PdfPageContent(
             PlacedTextOverlay(
                 emptyList(),
                 { w / 2f + offX - pw * fit * scale / 2f }, { h / 2f + offY - ph * fit * scale / 2f },
-                pw * fit * layoutScale, ph * fit * layoutScale,
-                extraScale = { scale / layoutScale },
+                pw * fit * scale, ph * fit * scale,
                 lift = 0.32f,
                 groups = shownGroups,
             )
