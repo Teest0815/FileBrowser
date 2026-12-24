@@ -296,12 +296,15 @@ fun GlassScaffold(
     containerColor: Color,
     topBar: @Composable () -> Unit,
     bottomBar: @Composable () -> Unit = {},
+    // screens with a WebView / video: recording them for the blur makes them flicker, so menus there are not blurred
+    blurBehind: Boolean = true,
     content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
 ) {
     val backdrop = rememberGlassBackdrop()
     var barH by remember { mutableIntStateOf(0) }
     var ready by remember { mutableStateOf(false) } // content is laid out only once the bar's height is known (no resize flicker)
     val dens = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides (if (blurBehind) LocalGlassBackdrop.current else null)) {
     androidx.compose.material3.Scaffold(containerColor = containerColor, bottomBar = bottomBar) { pad ->
         val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
         val top = if (barH > 0) with(dens) { barH.toDp() } else pad.calculateTopPadding()
@@ -318,5 +321,6 @@ fun GlassScaffold(
                 androidx.compose.runtime.CompositionLocalProvider(LocalBarGlass provides backdrop) { topBar() }
             }
         }
+    }
     }
 }

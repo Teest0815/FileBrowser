@@ -626,6 +626,7 @@ fun MediaViewer(state: AppState, file: File) {
     var zx by remember(file) { mutableFloatStateOf(0f) }
     var zy by remember(file) { mutableFloatStateOf(0f) }
     GlassScaffold(
+        blurBehind = false,
         containerColor = Color.Black,
         topBar = {
             if (!full && !inPip) BackTopBar(file.name, { pop(state) }) {

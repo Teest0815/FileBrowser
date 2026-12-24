@@ -280,6 +280,7 @@ fun DocViewer(state: AppState, file: File) {
     }
     val ws = remember { WebSearch() }
     GlassScaffold(
+        blurBehind = false,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
@@ -345,6 +346,7 @@ fun WebFileViewer(state: AppState, file: File) {
         )
     }
     GlassScaffold(
+        blurBehind = false,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) {
@@ -407,6 +409,7 @@ fun EpubViewer(state: AppState, file: File) {
     val ws = remember { WebSearch() }
     androidx.compose.runtime.LaunchedEffect(idx) { ws.close() }
     GlassScaffold(
+        blurBehind = false,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(book?.getOrNull()?.title ?: file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
@@ -471,6 +474,7 @@ fun MailViewer(state: AppState, recents: RecentStore, file: File) {
         }
     }
     GlassScaffold(
+        blurBehind = false,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BackTopBar(file.name, { state.pop() }) { WebSearchAction(ws); ViewerMenu(state, file) }
