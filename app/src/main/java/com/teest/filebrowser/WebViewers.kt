@@ -1,7 +1,9 @@
 package com.teest.filebrowser
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -55,6 +57,73 @@ import java.io.FileInputStream
 @Composable
 private fun isDarkTheme() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
+private tailrec fun Context.activity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+/** What every page needs, with or without internet: target=_blank links, prompt(), full-screen video, location. */
+private open class BaseChrome(val ctx: Context, val onFull: (Boolean) -> Unit) : android.webkit.WebChromeClient() {
+    private var custom: View? = null
+    private var customCb: android.webkit.WebChromeClient.CustomViewCallback? = null
+    val fullscreen get() = custom != null
+
+    fun hideCustom() { onHideCustomView() }
+
+    override fun onShowCustomView(view: View, callback: android.webkit.WebChromeClient.CustomViewCallback) {
+        val act = ctx.activity()
+        val decor = act?.window?.decorView as? android.widget.FrameLayout
+        if (decor == null) { callback.onCustomViewHidden(); return }
+        if (custom != null) { callback.onCustomViewHidden(); return }
+        custom = view; customCb = callback
+        view.setBackgroundColor(android.graphics.Color.BLACK)
+        decor.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        androidx.core.view.WindowCompat.getInsetsController(act.window, decor).apply {
+            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onFull(true)
+    }
+
+    override fun onHideCustomView() {
+        val v = custom ?: return
+        val act = ctx.activity()
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        custom = null
+        customCb?.onCustomViewHidden(); customCb = null
+        act?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        onFull(false)
+    }
+
+    // target="_blank" and window.open: open in the same view instead of silently doing nothing
+    override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+        val tmp = WebView(view.context)
+        tmp.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
+                view.loadUrl(req.url.toString()); v.destroy(); return true
+            }
+        }
+        (resultMsg.obj as WebView.WebViewTransport).webView = tmp
+        resultMsg.sendToTarget()
+        return true
+    }
+
+    override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
+        val input = android.widget.EditText(ctx).apply { setText(defaultValue) }
+        android.app.AlertDialog.Builder(ctx).setMessage(message).setView(input).setCancelable(false)
+            .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.show()
+        return true
+    }
+
+    override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: android.webkit.GeolocationPermissions.Callback?) {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        callback?.invoke(origin, ok, false)
+    }
+}
+
 /** A WebView wrapper. [network] = pages may load http(s) content; [js] = JavaScript allowed. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -66,7 +135,12 @@ fun WebPage(
     val ctx = LocalContext.current
     var wv by remember { mutableStateOf<WebView?>(null) }
     var canBack by remember { mutableStateOf(false) }
-    BackHandler(enabled = canBack) { wv?.goBack() }
+    var full by remember { mutableStateOf(false) }
+    val base = remember(ctx) { BaseChrome(ctx) { full = it } }
+    val active = remember { arrayOfNulls<BaseChrome>(1) }
+    BackHandler(enabled = full) { active[0]?.hideCustom() }
+    BackHandler(enabled = canBack && !full) { wv?.goBack() }
+    val dark = isDarkTheme()
     // file upload buttons (<input type=file>) and camera/microphone for web pages
     var chooser by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
     val chooserLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -98,21 +172,42 @@ fun WebPage(
                 settings.displayZoomControls = false
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
+                settings.setSupportMultipleWindows(true)
+                settings.javaScriptCanOpenWindowsAutomatically = js
+                settings.setSupportZoom(true)
+                settings.allowContentAccess = true
+                settings.setGeolocationEnabled(network)
+                // many sites serve a reduced page to WebViews ("; wv") – act like the normal browser
+                settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                runCatching { android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, network && storage) }
+                // a scroll bar that stays visible on dark and light pages
+                scrollBarThumb(dark)
+                setDownloadListener { dl, ua, cd, mime, _ ->
+                    if (dl.startsWith("http")) runCatching {
+                        val req = android.app.DownloadManager.Request(Uri.parse(dl))
+                            .setMimeType(mime).addRequestHeader("User-Agent", ua)
+                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, android.webkit.URLUtil.guessFileName(dl, cd, mime))
+                        (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(req)
+                        toast(ctx, "Download gestartet")
+                    }
+                }
                 webViewClient = object : WebViewClient() {
                     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { canBack = view.canGoBack() }
                     override fun onPageFinished(view: WebView, url: String?) { onFinished?.invoke(view) }
                     override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                         val u = req.url
                         return when (u.scheme) {
-                            "file", "data", "about", "blob" -> false
+                            "file", "data", "about", "blob", "javascript" -> false
                             "http", "https" -> if (network) false else { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
                             else -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; true }
                         }
                     }
                 }
+                webChromeClient = base
                 if (network) {
                     settings.mediaPlaybackRequiresUserGesture = false
-                    webChromeClient = object : android.webkit.WebChromeClient() {
+                    webChromeClient = object : BaseChrome(ctx, { full = it }) {
                         override fun onShowFileChooser(view: WebView, cb: android.webkit.ValueCallback<Array<Uri>>,
                                                        params: FileChooserParams): Boolean {
                             if (!storage) { cb.onReceiveValue(null); return true }
@@ -147,15 +242,29 @@ fun WebPage(
                         }
                     }
                 }
+                active[0] = webChromeClient as? BaseChrome
                 tag = url
                 loadUrl(url)
                 wv = this
                 search?.attach(this)
             }
         },
-        update = { if (it.tag != url) { it.tag = url; it.loadUrl(url) } },
+        update = { it.scrollBarThumb(dark); if (it.tag != url) { it.tag = url; it.loadUrl(url) } },
         onRelease = { runCatching { android.webkit.CookieManager.getInstance().flush() }; it.destroy() },
     )
+}
+
+/** The WebView's own scroll bar is black by default – invisible on dark pages. */
+private fun WebView.scrollBarThumb(dark: Boolean) {
+    if (android.os.Build.VERSION.SDK_INT < 29) return
+    val d = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        cornerRadius = 100f
+        setColor(if (dark) 0xCCFFFFFF.toInt() else 0xCC444444.toInt())
+        setSize((3 * resources.displayMetrics.density).toInt().coerceAtLeast(3), (48 * resources.displayMetrics.density).toInt())
+    }
+    verticalScrollbarThumbDrawable = d
+    horizontalScrollbarThumbDrawable = d
 }
 
 private fun fileUrl(f: File) = Uri.fromFile(f).toString()
