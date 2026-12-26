@@ -47,6 +47,17 @@ interface HostApi {
      * [adaptive]: the icon is a full-bleed square and the launcher cuts it to its own shape (keep the motif in the middle 60 %).
      */
     fun createShortcut(title: String, icon: android.graphics.Bitmap, request: Bundle?, adaptive: Boolean): Boolean
+
+    /**
+     * Plans a background job (it also runs while the app is closed). When it is due the app calls [PluginEntry.onRequest]
+     * of this plugin on a background thread with the extras `job` = [jobId] and `background` = true, and keeps the job alive until that
+     * call returns. A second call with `stop` = true asks the plugin to finish early.
+     * One-shot: schedule the next run when the job has run. [jobId] must be below 1000.
+     * [delayMs] earliest start, [deadlineMs] latest start (0 = none), [wifiOnly] needs an unmetered network, [chargingOnly] needs the charger.
+     */
+    fun scheduleJob(jobId: Int, delayMs: Long, deadlineMs: Long, wifiOnly: Boolean, chargingOnly: Boolean)
+    fun cancelJob(jobId: Int)
+    fun isJobScheduled(jobId: Int): Boolean
 }
 
 /** Implemented by the plugin; the app creates it through reflection. */

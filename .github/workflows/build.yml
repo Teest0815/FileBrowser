@@ -57,6 +57,7 @@ jobs:
           cp plugin-network/build/outputs/apk/release/plugin-network-release.apk Plugin-Netzwerk.apk
           cp plugin-pdf/build/outputs/apk/release/plugin-pdf-release.apk Plugin-PDF.apk
           cp plugin-links/build/outputs/apk/release/plugin-links-release.apk Plugin-Links.apk
+          cp plugin-backup/build/outputs/apk/release/plugin-backup-release.apk Plugin-Backup.apk
       - uses: actions/upload-artifact@v4
         with:
           name: FileBrowser-apk
@@ -70,12 +71,13 @@ jobs:
             Plugin-Netzwerk.apk
             Plugin-PDF.apk
             Plugin-Links.apk
+            Plugin-Backup.apk
       - name: Publish as GitHub Release (easy download on the phone)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.${{ github.run_number }}" FileBrowser.apk Plugin-Musik.apk Plugin-Galerie.apk Plugin-Beispiel.apk Plugin-Speicher.apk Plugin-Aufraeumer.apk Plugin-Netzwerk.apk Plugin-PDF.apk Plugin-Links.apk \
+          gh release create "v1.${{ github.run_number }}" FileBrowser.apk Plugin-Musik.apk Plugin-Galerie.apk Plugin-Beispiel.apk Plugin-Speicher.apk Plugin-Aufraeumer.apk Plugin-Netzwerk.apk Plugin-PDF.apk Plugin-Links.apk Plugin-Backup.apk \
             --title "FileBrowser 1.${{ github.run_number }}" \
             --notes "FileBrowser.apk = die App. Plugin-*.apk = Plugin-Code (NICHT manuell installieren – wird im Plugin-Store der App geladen und in die App eingebunden). Alles installiert sich über die Vorversion (gleiche Signatur)." \
             --target "${{ github.sha }}"

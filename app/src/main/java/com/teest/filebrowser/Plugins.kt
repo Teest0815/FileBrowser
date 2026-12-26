@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -92,6 +93,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "links", "Links & Browser",
         "Einfacher Browser mit gespeicherten Links. Jede Seite lässt sich als Verknüpfung auf den Startbildschirm legen, im Nothing-Stil oder mit Favicon, und öffnet dann direkt hier.",
         "com.teest.filebrowser.links", "Plugin-Links.apk", "com.teest.filebrowser.links.Entry", Icons.Filled.Link, fullscreen = true,
+    ),
+    PluginInfo(
+        "backup", "Auto-Backup",
+        "Sichert Ordner automatisch als ZIP (wahlweise mit Passwort, AES-256): täglich zu einer festen Uhrzeit oder sobald du mit dem WLAN verbunden bist. Mit Aufbewahrung der letzten Sicherungen und Benachrichtigung.",
+        "com.teest.filebrowser.backup", "Plugin-Backup.apk", "com.teest.filebrowser.backup.Entry", Icons.Filled.Backup, fullscreen = true,
     ),
     PluginInfo(
         "network", "Netzwerk-Zugriff",
@@ -322,6 +328,21 @@ private class HostImpl(private val app: Context, private val id: String, private
         st.pickDir = initial?.let { File(it) }?.takeIf { it.isDirectory } ?: storageRoot
         st.stack.add(Screen.FolderPicker)
     }
+    private fun jobKey(jobId: Int) = 1_000_000 + (id.hashCode() and 0x7fffffff) % 1000 * 1000 + (jobId % 1000)
+    override fun scheduleJob(jobId: Int, delayMs: Long, deadlineMs: Long, wifiOnly: Boolean, chargingOnly: Boolean) {
+        val js = app.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+        val extras = android.os.PersistableBundle().apply { putString("plugin", id); putInt("job", jobId) }
+        val b = android.app.job.JobInfo.Builder(jobKey(jobId), android.content.ComponentName(app, PluginJobService::class.java))
+            .setExtras(extras).setPersisted(true).setRequiresCharging(chargingOnly)
+            .setRequiredNetworkType(if (wifiOnly) android.app.job.JobInfo.NETWORK_TYPE_UNMETERED else android.app.job.JobInfo.NETWORK_TYPE_NONE)
+            .setMinimumLatency(delayMs.coerceAtLeast(0L))
+        if (deadlineMs > 0) b.setOverrideDeadline(maxOf(deadlineMs, delayMs + 1000L))
+        runCatching { js.schedule(b.build()) }
+    }
+    override fun cancelJob(jobId: Int) { app.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(jobKey(jobId)) }
+    override fun isJobScheduled(jobId: Int): Boolean =
+        app.getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(jobKey(jobId)) != null
+
     override fun createShortcut(title: String, icon: Bitmap): Boolean {
         if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(app)) return false
         val intent = Intent(app, ShortcutActivity::class.java).setAction(ACTION_OPEN_PLUGIN).putExtra("openPlugin", id).putExtra("title", title)
@@ -344,6 +365,30 @@ private class HostImpl(private val app: Context, private val id: String, private
             .setIcon(if (adaptive) androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(icon) else androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
             .setIntent(intent).build()
         return androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(app, info, null)
+    }
+}
+
+/** Runs the background jobs of plugins (see [HostApi.scheduleJob]): loads the plugin and hands it the work. */
+class PluginJobService : android.app.job.JobService() {
+    private val running = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, Int>>()
+
+    override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        val pid = p.extras.getString("plugin") ?: return false
+        val job = p.extras.getInt("job")
+        val e = PluginManager.entry(this, pid) ?: return false
+        running[p.jobId] = pid to job
+        Thread {
+            runCatching { e.onRequest(Bundle().apply { putInt("job", job); putBoolean("background", true) }) }
+            running.remove(p.jobId)
+            jobFinished(p, false)
+        }.start()
+        return true
+    }
+
+    override fun onStopJob(p: android.app.job.JobParameters): Boolean {
+        val (pid, job) = running[p.jobId] ?: return false
+        PluginManager.service(pid)?.let { e -> runCatching { e.onRequest(Bundle().apply { putInt("job", job); putBoolean("stop", true) }) } }
+        return true // the system plans it again
     }
 }
 
