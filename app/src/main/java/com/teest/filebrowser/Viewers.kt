@@ -192,6 +192,8 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
     val dims by produceState<Pair<Int, Int>?>(null, file, version) {
         value = withContext(Dispatchers.IO) { imageSize(file) }
     }
+    // the picture is fitted into the area below the top bar (the pager reaches up under the bar, so it can scroll beneath it when zoomed)
+    val barInset = LocalBarInset.current + 4.dp
     val qrOn = LocalSettings.current?.qrDetect != false
     val qr by produceState<String?>(null, file, version, qrOn, bitmap) {
         value = if (!qrOn) null else withContext(Dispatchers.IO) {
@@ -231,7 +233,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         quarterTurns * 90f, androidx.compose.animation.core.tween(280), label = "rot")
     androidx.compose.runtime.LaunchedEffect(quarterTurns) { scale = 1f; offX = 0f; offY = 0f }
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(quarterTurns, dims, bitmap) {
+        Modifier.fillMaxSize().pointerInput(quarterTurns, dims, bitmap, barInset) {
             fun clampTo(o: Float, content: Float, view: Float) =
                 if (content <= view) 0f else o.coerceIn(-(content - view) / 2f, (content - view) / 2f)
             awaitEachGesture {
@@ -250,7 +252,8 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                     if (n >= 2 || scale > 1.01f) {
                         val zoom = if (n >= 2) ev.calculateZoom() else 1f
                         val pan = ev.calculatePan()
-                        val vw = size.width.toFloat(); val vh = size.height.toFloat()
+                        val ip = barInset.toPx()
+                        val vw = size.width.toFloat(); val vh = size.height.toFloat() - ip
                         val d0 = bitmap?.let { it.width to it.height } ?: dims
                         var cw = vw; var ch = vh
                         if (d0 != null) {
@@ -263,8 +266,8 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                             } else { cw = iw * f0; ch = ih * f0 }
                         }
                         val ns = (scale * zoom).coerceIn(1f, 8f)
-                        val c = if (n >= 2) ev.calculateCentroid(useCurrent = true) else androidx.compose.ui.geometry.Offset(vw / 2f, vh / 2f)
-                        val cx = c.x - vw / 2f; val cy = c.y - vh / 2f
+                        val c = if (n >= 2) ev.calculateCentroid(useCurrent = true) else androidx.compose.ui.geometry.Offset(vw / 2f, ip + vh / 2f)
+                        val cx = c.x - vw / 2f; val cy = c.y - ip - vh / 2f
                         val k = ns / scale
                         val nx = clampTo(cx - k * (cx - offX) + pan.x, cw * ns, vw)
                         val ny = clampTo(cy - k * (cy - offY) + pan.y, ch * ns, vh)
@@ -277,7 +280,8 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
         },
         contentAlignment = Alignment.Center,
     ) {
-        val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+        val ipx = with(androidx.compose.ui.platform.LocalDensity.current) { barInset.toPx() }
+        val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat() - ipx
         // while rotated by 90/270 degrees the image must shrink so it still fits the screen
         val d = bitmap?.let { it.width to it.height } ?: dims
         val oddness = (kotlin.math.abs(angle) / 90f) % 2f
@@ -287,7 +291,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
             minOf(w / ih, h / iw) / minOf(w / iw, h / ih)
         } else minOf(w / h, h / w)
         val fit = 1f + (fitFull - 1f) * odd
-        val mod = Modifier.fillMaxSize().graphicsLayer(
+        val mod = Modifier.padding(top = barInset).fillMaxSize().graphicsLayer(
             scaleX = scale * fit, scaleY = scale * fit, translationX = offX, translationY = offY, rotationZ = angle)
         val bm = bitmap
         if (custom) {
@@ -307,7 +311,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
             val iw = dd.first.toFloat(); val ih = dd.second.toFloat()
             val sc = minOf(w / iw, h / ih) * scale
             val ocrGroups = remember(textLines) { textLines.map { listOf(it) } }
-            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc, groups = ocrGroups)
+            PlacedTextOverlay(textLines, { w / 2f + offX - iw * sc / 2f }, { ipx + h / 2f + offY - ih * sc / 2f }, iw * sc, ih * sc, groups = ocrGroups)
         }
         qr?.let { if (!qrClosed) QrChip(it, Modifier.align(Alignment.BottomCenter)) { qrClosed = true } }
     }

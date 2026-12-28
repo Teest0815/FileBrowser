@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -124,18 +126,17 @@ fun BackTopBar(
     val menuLight: Boolean? = if (containerColor == MaterialTheme.colorScheme.background) null else containerColor.luminance() > 0.5f
     val bar = LocalBarGlass.current
     val glassBar = bar != null && LocalSettings.current?.glass != false
-    TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-        actions = { androidx.compose.runtime.CompositionLocalProvider(LocalMenuLight provides menuLight) { actions() } },
-        modifier = if (glassBar) Modifier.glassBar(bar!!, containerColor) else Modifier,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = if (glassBar) Color.Transparent else containerColor,
-            titleContentColor = contentColor,
-            navigationIconContentColor = contentColor,
-            actionIconContentColor = contentColor,
-        ),
-    )
+    // compact bar: 48 dp under the status bar instead of the 64 dp of the standard TopAppBar, smaller title
+    Box(Modifier.fillMaxWidth().then(if (glassBar) Modifier.glassBar(bar!!, containerColor) else Modifier.background(containerColor))) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = contentColor) }
+            Text(title, Modifier.weight(1f).padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium, color = contentColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalMenuLight provides menuLight, androidx.compose.material3.LocalContentColor provides contentColor,
+            ) { actions() }
+        }
+    }
 }
 
 /** True while a file opened from a home-screen shortcut is shown: viewers hide their top bar. */
