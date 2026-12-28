@@ -194,6 +194,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
     }
     // the picture is fitted into the area below the top bar (the pager reaches up under the bar, so it can scroll beneath it when zoomed)
     val barInset = LocalBarInset.current + 4.dp
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val qrOn = LocalSettings.current?.qrDetect != false
     val qr by produceState<String?>(null, file, version, qrOn, bitmap) {
         value = if (!qrOn) null else withContext(Dispatchers.IO) {
@@ -239,6 +240,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
             awaitEachGesture {
                 val down0 = awaitFirstDown(requireUnconsumed = false)
                 var held = false; var multi0 = false; var prev = down0.position
+                var raw = scale; var snapped = false   // the finger's own zoom; the picture "clicks in" when it just fills the screen
                 do {
                     val ev = awaitPointerEvent()
                     val n = ev.changes.count { it.pressed }
@@ -256,6 +258,7 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                         val vw = size.width.toFloat(); val vh = size.height.toFloat() - ip
                         val d0 = bitmap?.let { it.width to it.height } ?: dims
                         var cw = vw; var ch = vh
+                        var cover = 0f   // zoom at which the picture exactly fills the screen
                         if (d0 != null) {
                             val iw = d0.first.toFloat(); val ih = d0.second.toFloat()
                             val odd = quarterTurns % 2 != 0
@@ -263,9 +266,16 @@ fun ZoomableImage(file: File, quarterTurns: Int = 0, version: Int = 0) {
                             if (odd) {
                                 val g = minOf(vw / ih, vh / iw)
                                 cw = ih * g; ch = iw * g
-                            } else { cw = iw * f0; ch = ih * f0 }
+                                cover = maxOf(vw / ih, vh / iw) / g
+                            } else { cw = iw * f0; ch = ih * f0; cover = maxOf(vw / iw, vh / ih) / f0 }
                         }
-                        val ns = (scale * zoom).coerceIn(1f, 8f)
+                        val ns = if (n >= 2) {
+                            raw = (raw * zoom).coerceIn(1f, 8f)
+                            if (cover > 1.08f && cover < 6f && abs(raw / cover - 1f) < 0.07f) {
+                                if (!snapped) { snapped = true; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                                cover
+                            } else { snapped = false; raw }
+                        } else scale
                         val c = if (n >= 2) ev.calculateCentroid(useCurrent = true) else androidx.compose.ui.geometry.Offset(vw / 2f, ip + vh / 2f)
                         val cx = c.x - vw / 2f; val cy = c.y - ip - vh / 2f
                         val k = ns / scale
