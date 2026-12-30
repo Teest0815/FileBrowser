@@ -307,19 +307,33 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     var minSize by remember { mutableStateOf(0L) }
     var age by remember { mutableStateOf(0) }
     var content by remember { mutableStateOf(false) }
+    var smart by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(SearchSort.Relevance) }
     var sizeMenu by remember { mutableStateOf(false) }
     var ageMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     val opts = SearchOpts(query, type, minSize, age, content)
     var busy by remember { mutableStateOf(false) }
-    val found by produceState<List<File>>(emptyList(), query, type, minSize, age, content, state.version) {
+    androidx.compose.runtime.LaunchedEffect(smart) {
+        // first use: build the index of picture content / text in the background
+        if (smart && !ImageIndex.running) ImageIndex.start(ctx, state.volumes.map { it.root })
+    }
+    val indexTick = if (smart) ImageIndex.tick else 0
+    val found by produceState<List<File>>(emptyList(), query, type, minSize, age, content, smart, indexTick, state.version) {
         if (!opts.active) { value = emptyList(); busy = false; return@produceState }
         busy = true
         delay(300)
         value = withContext(Dispatchers.IO) {
             val job = coroutineContext[kotlinx.coroutines.Job]
-            searchFiles(root, state.volumes.map { it.root }, opts, { job?.isActive == false })
+            val byName = searchFiles(root, state.volumes.map { it.root }, opts, { job?.isActive == false })
+            if (!smart || query.isBlank()) byName else {
+                val minTime = if (age > 0) System.currentTimeMillis() - age * 86_400_000L else 0L
+                val seen = byName.mapTo(HashSet()) { it.path }
+                val extra = ImageIndex.search(ctx, query, root).filter {
+                    it.path !in seen && type.matches(it) && (minSize <= 0 || it.length() >= minSize) && (minTime == 0L || it.lastModified() >= minTime)
+                }
+                byName + extra
+            }
         }
         busy = false
     }
@@ -368,6 +382,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
                             }
                         }
                         FilterChip(content, { content = !content }, { Text("Auch im Text") }, shape = androidx.compose.foundation.shape.CircleShape)
+                        FilterChip(smart, { smart = !smart }, { Text("Bildinhalt & Scans") }, shape = androidx.compose.foundation.shape.CircleShape)
                         Box {
                             FilterChip(false, { sortMenu = true }, { Text("Sortiert: " + sort.label) }, shape = androidx.compose.foundation.shape.CircleShape)
                             AppMenu(sortMenu, { sortMenu = false }) {
@@ -381,6 +396,23 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             ThumbLazyColumn(Modifier.fillMaxSize(), state = state.listState("search:" + root.path)) {
+                if (smart) item(key = "index") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            if (ImageIndex.running) {
+                                Text("Bilder und Scans werden gelesen … ${ImageIndex.done}/${ImageIndex.total}", style = MaterialTheme.typography.labelLarge)
+                                Text(ImageIndex.current, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            } else {
+                                Text("${ImageIndex.count(ctx)} Dateien im Index", style = MaterialTheme.typography.labelLarge)
+                                Text("Gefunden werden Text in Bildern, gescannte PDFs und Motive (z. B. Hund, Strand). Alles bleibt auf dem Gerät.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        androidx.compose.material3.TextButton({
+                            if (ImageIndex.running) ImageIndex.stop() else ImageIndex.start(ctx, state.volumes.map { it.root })
+                        }) { Text(if (ImageIndex.running) "Stopp" else "Aktualisieren") }
+                    }
+                }
                 if (opts.active && !busy) item(key = "count") {
                     Text(if (results.isEmpty()) "Keine Treffer" else "${results.size} Treffer" + if (results.size >= 1000) " (Anzeige begrenzt)" else "",
                         Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
