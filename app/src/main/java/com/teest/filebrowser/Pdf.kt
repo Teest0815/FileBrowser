@@ -277,6 +277,8 @@ fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
     val pager = rememberPagerState(initialPage = PdfMemory.lastPage(ctx, origin).coerceIn(0, (pageCount - 1).coerceAtLeast(0))) { pageCount }
     var bookmarks by remember(file) { mutableStateOf(PdfMemory.bookmarks(ctx, origin)) }
     var indexOpen by remember { mutableStateOf(false) }
+    var translateText by remember { mutableStateOf<String?>(null) }
+    translateText?.let { TranslateDialog(it) { translateText = null } }
     // continue where you stopped reading
     LaunchedEffect(pager.currentPage) { if (pageCount > 0) PdfMemory.setLastPage(ctx, origin, pager.currentPage) }
     val vscope = rememberCoroutineScope()
@@ -339,6 +341,14 @@ fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
                     DropdownMenuItem({ Text(if (pager.currentPage in bookmarks) "Lesezeichen entfernen (Seite ${pager.currentPage + 1})" else "Lesezeichen setzen (Seite ${pager.currentPage + 1})") },
                         { bookmarks = PdfMemory.toggleBookmark(ctx, origin, pager.currentPage); close() })
                     DropdownMenuItem({ Text("Lesezeichen & Inhalt …") }, { close(); indexOpen = true })
+                    DropdownMenuItem({ Text("Seite ${pager.currentPage + 1} übersetzen …") }, {
+                        close()
+                        val pi = pager.currentPage
+                        vscope.launch {
+                            val t = withContext(Dispatchers.IO) { runCatching { holder?.pageText(pi)?.text }.getOrNull() }.orEmpty()
+                            if (t.isBlank()) toast(ctx, "Auf dieser Seite ist kein Text (vielleicht ein Scan)") else translateText = t.trim()
+                        }
+                    })
                     DropdownMenuItem({ Text(if (night) "Nachtmodus aus" else "Nachtmodus") },
                         { night = !night; state.settings.choosePdfNight(night); close() })
                     DropdownMenuItem({ Text(if (editMode) "Bearbeiten beenden" else "Bearbeiten (Text, Unterschrift …)") },

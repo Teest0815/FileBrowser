@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -150,6 +152,10 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
     val pending = turns[page] ?: 0
     var showBg by remember { mutableStateOf(false) }
     if (showBg) BgRemoveDialog(current, { showBg = false }, { state.refresh() })
+    var showEnhance by remember { mutableStateOf(false) }
+    if (showEnhance) EnhanceDialog(current, { showEnhance = false }, { state.refresh() })
+    var translateText by remember { mutableStateOf<String?>(null) }
+    translateText?.let { TranslateDialog(it) { translateText = null } }
     GlassScaffold(
         containerColor = Color.Black,
         topBar = {
@@ -169,6 +175,18 @@ fun ImageViewer(state: AppState, files: List<File>, start: Int) {
                     }, leadingIcon = { Icon(Icons.Filled.Save, null) })
                     DropdownMenuItem({ Text("Hintergrund entfernen") }, { showBg = true; close() },
                         leadingIcon = { Icon(Icons.Filled.AutoFixHigh, null) })
+                    DropdownMenuItem({ Text("Verbessern …") }, { showEnhance = true; close() },
+                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null) })
+                    DropdownMenuItem({ Text("Text im Bild übersetzen …") }, {
+                        close()
+                        val f = current
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) {
+                                loadBitmapScaled(f, 2400)?.let { bm -> recognizeLines(bm).joinToString("") { it.text + if (it.eol) "\n" else " " } }.orEmpty()
+                            }
+                            if (text.isBlank()) toast(ctx, "Kein Text im Bild gefunden") else translateText = text.trim()
+                        }
+                    }, leadingIcon = { Icon(Icons.Filled.Translate, null) })
                 }
             }
         },
@@ -383,6 +401,8 @@ fun TextViewer(state: AppState, file: File) {
         }
     }
     fun closeSearch() { searchOpen = false; query = "" }
+    var translateOpen by remember { mutableStateOf(false) }
+    if (translateOpen) TranslateDialog(content?.text.orEmpty()) { translateOpen = false }
     GlassScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -391,6 +411,8 @@ fun TextViewer(state: AppState, file: File) {
                 ViewerMenu(state, file) { close ->
                     DropdownMenuItem({ Text("Suchen & Ersetzen …") }, { close(); replaceOpen = true },
                         leadingIcon = { Icon(Icons.Filled.Search, null) })
+                    DropdownMenuItem({ Text("Übersetzen …") }, { close(); translateOpen = true },
+                        leadingIcon = { Icon(Icons.Filled.Translate, null) })
                     DropdownMenuItem({ Text("Schriftgröße ändern (oder mit zwei Fingern zoomen)") },
                         { size = if (size >= 22f) 10f else size + 3f; state.settings.chooseTextSize(size); close() },
                         leadingIcon = { Icon(Icons.Filled.TextFields, null) })

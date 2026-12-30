@@ -86,6 +86,8 @@ dependencies {
     implementation("org.tukaani:xz:1.9")
     implementation("net.lingala.zip4j:zip4j:2.11.5") // password-protected ZIP (ZipCrypto and AES)
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.mlkit:translate:17.0.3") // offline translation, language models come on demand
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:image-labeling:17.0.9") // what is in a picture (search by content), small model in the app
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1") // OCR, model comes from the Play services
     implementation("com.github.NorthernCaptain:TAndroidLame:1.1") { // LAME MP3 encoder
