@@ -85,7 +85,7 @@ object ImageIndex {
         for (f in files) {
             if (!scope.isActive || job?.isActive == false) break
             current = f.name
-            val (text, labels) = runCatching { if (f.ext == "pdf") pdfText(ctx, f) to "" else imageInfo(f) }.getOrDefault("" to "")
+            val (text, labels) = runCatching { read(ctx, f) }.getOrDefault("" to "")
             val cv = ContentValues().apply {
                 put("path", f.path); put("mtime", f.lastModified()); put("size", f.length())
                 put("text", text.lowercase().take(30_000)); put("labels", labels)
@@ -101,6 +101,14 @@ object ImageIndex {
     }
 
     // ───────── reading ─────────
+
+    /** Text (original case) and label words of a picture or PDF, without storing anything. */
+    suspend fun read(ctx: Context, f: File): Pair<String, String> =
+        if (f.ext == "pdf") pdfText(ctx, f) to "" else imageInfo(f)
+
+    /** Label words in German (first the German ones) for display and folder names. */
+    fun germanLabels(labels: String): List<String> =
+        labels.split(' ').filter { it.isNotBlank() }.mapNotNull { l -> DE_LABELS[l]?.split(' ')?.firstOrNull() }.distinct()
 
     private fun sampled(f: File, maxDim: Int): Bitmap? {
         if (f.ext in IMAGE_CUSTOM_EXT) return decodeCustomImage(f)

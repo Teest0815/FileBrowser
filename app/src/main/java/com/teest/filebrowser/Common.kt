@@ -210,6 +210,7 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var bulkRename by remember { mutableStateOf(false) }
+    var autoSort by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     TopAppBar(
         title = { Text("${state.selected.size} ausgewählt", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
@@ -232,6 +233,7 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
                         all.forEach { if (it !in state.selected) state.selected.add(it) }
                     })
                     DropdownMenuItem({ Text("Umbenennen …") }, { menu = false; bulkRename = true })
+                    DropdownMenuItem({ Text("Automatisch sortieren …") }, { menu = false; autoSort = true })
                     DropdownMenuItem({ Text("Anpinnen") }, {
                         menu = false
                         state.selected.toList().forEach { if (!state.isPinned(it)) state.togglePin(it) }
@@ -254,6 +256,7 @@ fun SelectionTopBar(state: AppState, all: List<File>) {
             actionIconContentColor = MaterialTheme.colorScheme.onSurface,
         ) else TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     )
+    if (autoSort) AutoSortDialog(state, state.selected.toList()) { autoSort = false }
     if (bulkRename) {
         val sel = state.selected.toList()
         if (sel.size == 1) SingleRename(state, sel[0]) { bulkRename = false } else BulkRenameDialog(state, sel) { bulkRename = false }
