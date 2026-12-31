@@ -199,6 +199,41 @@ class AppState(ctx: Context, val settings: SettingsStore) {
 open class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Intent?>(null)
 
+    private var scanDone: ((String) -> Unit)? = null
+    private val scanLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val cb = scanDone; scanDone = null
+        if (cb == null) return@registerForActivityResult
+        val res = if (r.resultCode == RESULT_OK) com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.fromActivityResultIntent(r.data) else null
+        if (res == null) { cb(""); return@registerForActivityResult }
+        // copy out of the scanner's own storage, on a background thread
+        Thread {
+            val dir = runCatching {
+                val d = File(cacheDir, "scan_" + System.currentTimeMillis()).apply { mkdirs() }
+                res.pages?.forEachIndexed { i, p ->
+                    contentResolver.openInputStream(p.imageUri)?.use { ins -> File(d, "page_${i + 1}.jpg").outputStream().use { ins.copyTo(it) } }
+                }
+                res.pdf?.uri?.let { u -> contentResolver.openInputStream(u)?.use { ins -> File(d, "scan.pdf").outputStream().use { ins.copyTo(it) } } }
+                d.path
+            }.getOrDefault("")
+            runOnUiThread { cb(dir) }
+        }.start()
+    }
+
+    /** Opens the Play services document scanner; [done] gets a folder with page_N.jpg + scan.pdf, or "" (cancelled/failed). */
+    fun startScan(pageLimit: Int, done: (String) -> Unit) {
+        val o = com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(pageLimit.coerceIn(1, 50))
+            .setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        scanDone = done
+        com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(o).getStartScanIntent(this)
+            .addOnSuccessListener { scanLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(it).build()) }
+            .addOnFailureListener { scanDone = null; toast(this, "Der Scanner ist auf diesem Gerät nicht verfügbar"); done("") }
+    }
+
     override fun onDestroy() {
         if (isFinishing) PdfLock.clear(this) // unlocked PDF copies must not stay in the cache
         super.onDestroy()

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -93,6 +94,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "links", "Links & Browser",
         "Einfacher Browser mit gespeicherten Links. Jede Seite lässt sich als Verknüpfung auf den Startbildschirm legen, im Nothing-Stil oder mit Favicon, und öffnet dann direkt hier.",
         "com.teest.filebrowser.links", "Plugin-Links.apk", "com.teest.filebrowser.links.Entry", Icons.Filled.Link, fullscreen = true,
+    ),
+    PluginInfo(
+        "scan", "Dokumente scannen",
+        "Dokumente mit der Kamera scannen: Kanten werden erkannt, die Seite begradigt und aufgeräumt. Mehrere Seiten werden zu einer PDF (und auf Wunsch auch als Bilder) gespeichert. Gescannte PDFs lassen sich danach in der Suche über ihren Text finden.",
+        "com.teest.filebrowser.scan", "Plugin-Scan.apk", "com.teest.filebrowser.scan.Entry", Icons.Filled.DocumentScanner, fullscreen = true,
     ),
     PluginInfo(
         "backup", "Auto-Backup",
@@ -338,6 +344,11 @@ private class HostImpl(private val app: Context, private val id: String, private
             .setMinimumLatency(delayMs.coerceAtLeast(0L))
         if (deadlineMs > 0) b.setOverrideDeadline(maxOf(deadlineMs, delayMs + 1000L))
         runCatching { js.schedule(b.build()) }
+    }
+    override fun scanDocument(pageLimit: Int, callback: com.teest.filebrowser.pluginapi.PathCallback) {
+        val a = PluginManager.activity as? MainActivity
+        if (a == null) { callback.onPath(""); return }
+        a.startScan(pageLimit) { dir -> callback.onPath(dir) }
     }
     override fun cancelJob(jobId: Int) { app.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(jobKey(jobId)) }
     override fun isJobScheduled(jobId: Int): Boolean =

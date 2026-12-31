@@ -58,6 +58,13 @@ interface HostApi {
     fun scheduleJob(jobId: Int, delayMs: Long, deadlineMs: Long, wifiOnly: Boolean, chargingOnly: Boolean)
     fun cancelJob(jobId: Int)
     fun isJobScheduled(jobId: Int): Boolean
+
+    /**
+     * Opens the system document scanner (camera with edge detection and clean-up). The callback gets a folder with the scanned pages
+     * (`page_1.jpg`, `page_2.jpg`, ...) and `scan.pdf` - or an empty string if the user cancelled or the scanner is not available.
+     * The folder is temporary: move the files you want to keep.
+     */
+    fun scanDocument(pageLimit: Int, callback: PathCallback)
 }
 
 /** Implemented by the plugin; the app creates it through reflection. */
