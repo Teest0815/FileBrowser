@@ -65,6 +65,8 @@ class FilesApp : Application(), ImageLoaderFactory {
                 else top.listFiles()?.forEach { if (it.name !in keep) it.deleteRecursively() }
             }
             listOf("app_textures", "app_hws_webview").forEach { java.io.File(dataDir, it).deleteRecursively() }
+            // Chromium keeps downloaded helper data here (it comes back, smaller, when a page needs it); start is the safe moment
+            java.io.File(noBackupFilesDir, ".webview").deleteRecursively()
         }
     }
 }
