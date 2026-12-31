@@ -315,26 +315,32 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     val opts = SearchOpts(query, type, minSize, age, content)
     var busy by remember { mutableStateOf(false) }
     var askConsent by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(smart) {
+    val ai = remember(smart) { if (smart) aiService(ctx) else null }
+    var aiPoll by remember { mutableStateOf(0) }
+    // the plugin's index state lives in the plugin: look at it a few times a second while the chip is on
+    androidx.compose.runtime.LaunchedEffect(smart, ai) {
+        while (smart && ai != null) { delay(700); aiPoll++ }
+    }
+    androidx.compose.runtime.LaunchedEffect(smart, ai) {
         // first use: build the index in the background (pictures go to the cloud AI only after the user agreed once)
-        if (smart && !ImageIndex.running) {
-            if (Ai.ready(ctx) && !Ai.indexConsent(ctx)) askConsent = true
-            else ImageIndex.start(ctx, state.volumes.map { it.root })
+        if (ai != null && !ai.indexRunning()) {
+            if (ai.ready() && !ai.indexConsent()) askConsent = true
+            else ai.startIndex(state.volumes.map { it.root.path })
         }
     }
-    if (askConsent) androidx.compose.material3.AlertDialog(
+    if (askConsent && ai != null) androidx.compose.material3.AlertDialog(
         onDismissRequest = { askConsent = false },
         title = { Text("Bilder an NVIDIA senden?") },
         text = { Text("Für die Suche nach Bildinhalt und Text werden deine Fotos und gescannten PDFs verkleinert an die NVIDIA-API gesendet und dort von einem KI-Modell gelesen. " +
             "Pro Durchlauf sind es höchstens 300 Dateien, die neuesten zuerst, und es zählt gegen das Kontingent deines Keys. Ohne Zustimmung werden nur PDFs mit Text durchsucht.") },
         confirmButton = { androidx.compose.material3.TextButton({
-            Ai.setIndexConsent(ctx, true); askConsent = false; ImageIndex.start(ctx, state.volumes.map { it.root })
+            ai.setIndexConsent(true); askConsent = false; ai.startIndex(state.volumes.map { it.root.path })
         }) { Text("Erlauben") } },
         dismissButton = { androidx.compose.material3.TextButton({
-            askConsent = false; ImageIndex.start(ctx, state.volumes.map { it.root })
+            askConsent = false; ai.startIndex(state.volumes.map { it.root.path })
         }) { Text("Nur PDFs") } },
     )
-    val indexTick = if (smart) ImageIndex.tick else 0
+    val indexTick = if (smart && ai != null) ai.indexTick() else 0
     val found by produceState<List<File>>(emptyList(), query, type, minSize, age, content, smart, indexTick, state.version) {
         if (!opts.active) { value = emptyList(); busy = false; return@produceState }
         busy = true
@@ -345,7 +351,7 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
             if (!smart || query.isBlank()) byName else {
                 val minTime = if (age > 0) System.currentTimeMillis() - age * 86_400_000L else 0L
                 val seen = byName.mapTo(HashSet()) { it.path }
-                val extra = ImageIndex.search(ctx, query, root).filter {
+                val extra = (ai?.search(query, root.path)?.map { File(it) } ?: emptyList()).filter {
                     it.path !in seen && type.matches(it) && (minSize <= 0 || it.length() >= minSize) && (minTime == 0L || it.lastModified() >= minTime)
                 }
                 byName + extra
@@ -414,24 +420,33 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
             ThumbLazyColumn(Modifier.fillMaxSize(), state = state.listState("search:" + root.path)) {
                 if (smart) item(key = "index") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            if (ImageIndex.running) {
-                                Text("Bilder und Scans werden gelesen … ${ImageIndex.done}/${ImageIndex.total}", style = MaterialTheme.typography.labelLarge)
-                                Text(ImageIndex.current, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            } else {
-                                Text("${ImageIndex.count(ctx)} Dateien im Index", style = MaterialTheme.typography.labelLarge)
-                                val hint = ImageIndex.error
-                                    ?: if (!Ai.ready(ctx)) "Bilder und Scans lesen geht mit deinem NVIDIA-Key (Einstellungen → KI). Bis dahin werden nur PDFs mit Text durchsucht."
-                                    else "Gefunden werden Text in Bildern, gescannte PDFs und Motive (z. B. Hund, Strand). Der Index liegt auf dem Gerät, gelesen wird über die NVIDIA-API."
-                                Text(hint, style = MaterialTheme.typography.bodySmall,
-                                    color = if (ImageIndex.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (ai == null) {
+                            Text("Für die Suche nach Bildinhalt und Scans das Plugin „KI-Funktionen“ im Plugin-Store installieren und dort den NVIDIA-Key eintragen.",
+                                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            val tickNow = aiPoll   // re-read on every poll
+                            val running = ai.indexRunning()
+                            Column(Modifier.weight(1f)) {
+                                if (running) {
+                                    val p = ai.indexProgress()
+                                    Text("Bilder und Scans werden gelesen … ${p[0]}/${p[1]}", style = MaterialTheme.typography.labelLarge)
+                                    Text(ai.indexCurrent(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                } else {
+                                    Text("${ai.indexCount()} Dateien im Index", style = MaterialTheme.typography.labelLarge)
+                                    val err = ai.indexError()
+                                    val hint = err
+                                        ?: if (!ai.ready()) "Bilder und Scans lesen geht mit deinem NVIDIA-Key (im Plugin „KI-Funktionen“). Bis dahin werden nur PDFs mit Text durchsucht."
+                                        else "Gefunden werden Text in Bildern, gescannte PDFs und Motive (z. B. Hund, Strand). Der Index liegt auf dem Gerät, gelesen wird über die NVIDIA-API."
+                                    Text(hint, style = MaterialTheme.typography.bodySmall,
+                                        color = if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
+                            androidx.compose.material3.TextButton({
+                                if (running) ai.stopIndex()
+                                else if (ai.ready() && !ai.indexConsent()) askConsent = true
+                                else ai.startIndex(state.volumes.map { it.root.path })
+                            }) { Text(if (running) "Stopp" else "Aktualisieren") }
                         }
-                        androidx.compose.material3.TextButton({
-                            if (ImageIndex.running) ImageIndex.stop()
-                            else if (Ai.ready(ctx) && !Ai.indexConsent(ctx)) askConsent = true
-                            else ImageIndex.start(ctx, state.volumes.map { it.root })
-                        }) { Text(if (ImageIndex.running) "Stopp" else "Aktualisieren") }
                     }
                 }
                 if (opts.active && !busy) item(key = "count") {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -99,6 +100,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "scan", "Dokumente scannen",
         "Dokumente mit der Kamera scannen: Kanten werden erkannt, die Seite begradigt und aufgeräumt. Mehrere Seiten werden zu einer PDF (und auf Wunsch auch als Bilder) gespeichert. Gescannte PDFs lassen sich danach in der Suche über ihren Text finden.",
         "com.teest.filebrowser.scan", "Plugin-Scan.apk", "com.teest.filebrowser.scan.Entry", Icons.Filled.DocumentScanner, fullscreen = true,
+    ),
+    PluginInfo(
+        "ai", "KI-Funktionen",
+        "Cloud-KI über deinen eigenen NVIDIA-API-Key: Suche nach Bildinhalt und Text in Bildern und gescannten PDFs, Übersetzen, sprechende Dateinamen und Ordner. Der Key wird in diesem Plugin eingetragen.",
+        "com.teest.filebrowser.ai", "Plugin-KI.apk", "com.teest.filebrowser.ai.Entry", Icons.Filled.AutoAwesome, fullscreen = true,
     ),
     PluginInfo(
         "backup", "Auto-Backup",
@@ -350,6 +356,14 @@ private class HostImpl(private val app: Context, private val id: String, private
         if (a == null) { callback.onPath(""); return }
         a.startScan(pageLimit) { dir -> callback.onPath(dir) }
     }
+    override fun pdfText(path: String, maxPages: Int): String = runCatching {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(File(path)).use { doc ->
+            val st = com.tom_roush.pdfbox.text.PDFTextStripper()
+            st.startPage = 1; st.endPage = minOf(maxPages.coerceAtLeast(1), doc.numberOfPages)
+            st.getText(doc)
+        }
+    }.getOrDefault("")
     override fun cancelJob(jobId: Int) { app.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(jobKey(jobId)) }
     override fun isJobScheduled(jobId: Int): Boolean =
         app.getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(jobKey(jobId)) != null

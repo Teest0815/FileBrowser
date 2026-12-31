@@ -65,6 +65,9 @@ interface HostApi {
      * The folder is temporary: move the files you want to keep.
      */
     fun scanDocument(pageLimit: Int, callback: PathCallback)
+
+    /** Text layer of the first [maxPages] pages of a PDF (blocking, empty for scans or on errors). */
+    fun pdfText(path: String, maxPages: Int): String
 }
 
 /** Implemented by the plugin; the app creates it through reflection. */
@@ -90,6 +93,34 @@ interface PluginEntry {
     fun onServiceCommand(service: Service, intent: Intent?): Int
     fun onServiceDestroy(service: Service)
 }
+
+/** What the AI plugin offers to the app. The app reads it from [AiBridge.service]; null = the plugin is not installed/loaded. */
+interface AiService {
+    /** an API key is set */
+    fun ready(): Boolean
+    fun indexConsent(): Boolean
+    fun setIndexConsent(v: Boolean)
+    fun indexRunning(): Boolean
+    /** [done, total] of the running or last run */
+    fun indexProgress(): IntArray
+    fun indexCurrent(): String
+    fun indexError(): String?
+    fun indexCount(): Int
+    /** changes whenever the search results could have changed */
+    fun indexTick(): Int
+    fun startIndex(roots: List<String>)
+    fun stopIndex()
+    /** files below [rootPath] whose text/keywords contain all words of [query] */
+    fun search(query: String, rootPath: String): List<String>
+    /** A suggested name (without extension) for a picture or scanned PDF from what the AI sees; "" if none. */
+    fun suggestName(path: String, callback: TextCallback)
+    /** A folder name for a picture by its content; "" if none. */
+    fun contentFolder(path: String, callback: TextCallback)
+}
+
+object AiBridge { @Volatile var service: AiService? = null }
+
+interface TextCallback { fun onText(text: String) }
 
 /** Own callback type: Kotlin function types must not cross the plugin boundary. */
 interface PathCallback { fun onPath(path: String) }

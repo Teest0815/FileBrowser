@@ -439,7 +439,18 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
                 }
                 }
-            Group("KI (NVIDIA)") { AiSettings() }
+            Group("KI") {
+                Row(Modifier.fillMaxWidth().clickable {
+                    if (PluginManager.installed(ctx, "ai")) { state.selected.clear(); state.stack.add(Screen.PluginView("ai")) } else state.stack.add(Screen.Plugins)
+                }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("KI-Funktionen")
+                        Text(if (PluginManager.installed(ctx, "ai")) "NVIDIA-Key, Bildsuche und Übersetzen im Plugin öffnen"
+                            else "Bildsuche, Übersetzen und sprechende Namen: Plugin im Plugin-Store installieren",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             Group("Updates") {
                 Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),

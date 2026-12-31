@@ -29,6 +29,8 @@ class FilesApp : Application(), ImageLoaderFactory {
         // plugins with background jobs (auto backup) plan their next run when they are loaded
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             runCatching { if (PluginManager.installed(this, "backup")) PluginManager.entry(this, "backup") }
+            // the AI plugin registers its service for search, translating and naming
+            runCatching { if (PluginManager.installed(this, "ai")) PluginManager.entry(this, "ai") }
         }
         // WebView leaves a lot behind after every document/mail/e-book; only what HTML pages saved themselves
         // (localStorage, IndexedDB, databases, cookies) stays
