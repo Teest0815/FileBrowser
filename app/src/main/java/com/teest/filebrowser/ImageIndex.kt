@@ -11,29 +11,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.yield
 import java.io.File
-import kotlin.coroutines.resume
 
 /**
- * Index of what is in pictures (text via OCR, things via image labels) and in scanned PDFs (OCR), kept on the phone
- * in a small SQLite file. Built in the background; the search uses it for "Bildinhalt & Scans".
+ * Index of what is in pictures (a description, keywords and text, read by the cloud AI) and in PDFs (text layer on the phone,
+ * scans read by the cloud AI), kept on the phone in a small SQLite file. Built in the background; the search uses it for
+ * "Bildinhalt & Scans". Pictures and scans need the NVIDIA key; PDFs with text work without it.
  */
 object ImageIndex {
     var running by mutableStateOf(false)
     var done by mutableIntStateOf(0)
     var total by mutableIntStateOf(0)
     var current by mutableStateOf("")
+    /** why the last run stopped early (key missing/rejected, no connection, ...) */
+    var error by mutableStateOf<String?>(null)
+    /** how many pictures/scans one run reads through the cloud (the rest follows on the next run) */
+    private const val CLOUD_LIMIT = 300
     /** bumps when the search results could have changed */
     var tick by mutableIntStateOf(0)
 
@@ -60,7 +60,7 @@ object ImageIndex {
     fun start(ctx: Context, roots: List<File>) {
         if (running) return
         val app = ctx.applicationContext
-        running = true; done = 0; total = 0; current = "Dateien suchen …"
+        running = true; done = 0; total = 0; current = "Dateien suchen …"; error = null
         job = scope.launch {
             try { indexAll(app, roots) } catch (_: Throwable) {} finally { running = false; current = ""; tick++ }
         }
@@ -74,18 +74,31 @@ object ImageIndex {
         val known = HashMap<String, Long>()
         d.rawQuery("SELECT path, mtime FROM docs", null).use { while (it.moveToNext()) known[it.getString(0)] = it.getLong(1) }
         val files = ArrayList<File>()
+        val cloud = Ai.ready(ctx)
         for (r in roots) {
             r.walkTopDown().onEnter { !skipDir(it, roots) }.forEach { f ->
-                if (f.isFile && (f.ext in IMAGE_EXT || f.ext == "pdf") && f.length() > 20_000 && known[f.path] != f.lastModified()) files.add(f)
+                if (f.isFile && (f.ext == "pdf" || (cloud && f.ext in IMAGE_EXT)) && f.length() > 20_000 && known[f.path] != f.lastModified()) files.add(f)
             }
             yield()
         }
         files.sortByDescending { it.lastModified() }
         total = files.size
+        var fails = 0
+        var cloudCalls = 0
         for (f in files) {
             if (!scope.isActive || job?.isActive == false) break
             current = f.name
-            val (text, labels) = runCatching { read(ctx, f) }.getOrDefault("" to "")
+            val before = cloudUsed
+            val res = try { read(ctx, f, cloud && cloudCalls < CLOUD_LIMIT) } catch (e: AiError) {
+                fails++
+                if (fails >= 3) { error = e.message; break }
+                done++; continue
+            } catch (e: Exception) { null }
+            if (cloudUsed != before) cloudCalls++
+            if (cloudCalls >= CLOUD_LIMIT && error == null && done < total) error = "$CLOUD_LIMIT Dateien gelesen. Tippe auf „Aktualisieren“ für die nächsten."
+            if (res == null) { done++; continue }   // a scan or picture that needs the cloud, not read this time
+            fails = 0
+            val (text, labels) = res
             val cv = ContentValues().apply {
                 put("path", f.path); put("mtime", f.lastModified()); put("size", f.length())
                 put("text", text.lowercase().take(30_000)); put("labels", labels)
@@ -102,15 +115,16 @@ object ImageIndex {
 
     // ───────── reading ─────────
 
-    /** Text (original case) and label words of a picture or PDF, without storing anything. */
-    suspend fun read(ctx: Context, f: File): Pair<String, String> =
-        if (f.ext == "pdf") pdfText(ctx, f) to "" else imageInfo(f)
+    private var cloudUsed = 0
 
-    /** Label words in German (first the German ones) for display and folder names. */
-    fun germanLabels(labels: String): List<String> =
-        labels.split(' ').filter { it.isNotBlank() }.mapNotNull { l -> DE_LABELS[l]?.split(' ')?.firstOrNull() }.distinct()
+    /**
+     * Text (lower case) and keywords of a picture or PDF, without storing anything. Null: it needs the cloud and that is not possible
+     * now (no key or the limit of this run is reached). Throws [AiError] when the cloud fails.
+     */
+    suspend fun read(ctx: Context, f: File, allowCloud: Boolean = Ai.ready(ctx)): Pair<String, String>? =
+        if (f.ext == "pdf") pdfText(ctx, f, allowCloud)?.let { it to "" } else if (allowCloud) imageInfo(ctx, f) else null
 
-    private fun sampled(f: File, maxDim: Int): Bitmap? {
+    fun sampled(f: File, maxDim: Int): Bitmap? {
         if (f.ext in IMAGE_CUSTOM_EXT) return decodeCustomImage(f)
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, o)
@@ -119,60 +133,72 @@ object ImageIndex {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sm })
     }
 
-    private suspend fun imageInfo(f: File): Pair<String, String> {
-        val bmp = sampled(f, 1600) ?: return "" to ""
+    private suspend fun imageInfo(ctx: Context, f: File): Pair<String, String>? {
+        val bmp = sampled(f, 1400) ?: return null
         try {
-            val text = recognizeLines(bmp).joinToString("") { it.text + if (it.eol) "\n" else " " }
-            val labels = labelImage(bmp)
-            val words = labels.map { it.lowercase() }.flatMap { l -> listOf(l) + (DE_LABELS[l]?.split(' ') ?: emptyList()) }
-            return text to words.distinct().joinToString(" ")
+            cloudUsed++
+            val a = Ai.ask(ctx, "Analysiere dieses Bild für eine Dateisuche. Antworte genau in diesem Format und sonst nichts:\n" +
+                "BESCHREIBUNG: <ein deutscher Satz>\nSTICHWORTE: <10 kurze Stichwörter auf Deutsch und Englisch, durch Komma getrennt>\n" +
+                "TEXT: <jeden lesbaren Text im Bild wörtlich, sonst leer lassen>", bmp, maxTokens = 600)
+            fun part(tag: String, next: String?): String {
+                val i = a.indexOf(tag); if (i < 0) return ""
+                val st = i + tag.length
+                val en = next?.let { n -> a.indexOf(n, st).takeIf { it >= 0 } } ?: a.length
+                return a.substring(st, en).trim()
+            }
+            val desc = part("BESCHREIBUNG:", "STICHWORTE:")
+            val kw = part("STICHWORTE:", "TEXT:")
+            val txt = part("TEXT:", null)
+            val clean = if (a.contains("BESCHREIBUNG:")) (txt to "$desc $kw") else ("" to a)
+            return clean.first.lowercase() to clean.second.lowercase().replace(',', ' ')
         } finally { bmp.recycle() }
     }
 
-    private suspend fun pdfText(ctx: Context, f: File): String {
+    /** Text layer of a PDF on the phone (first pages), without the cloud. */
+    fun pdfLayerText(ctx: Context, f: File): String {
         if (f.length() > 60_000_000L) return ""
-        var txt = ""
-        runCatching {
+        return runCatching {
             com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx)
             com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { doc ->
                 val st = com.tom_roush.pdfbox.text.PDFTextStripper()
                 st.startPage = 1; st.endPage = minOf(8, doc.numberOfPages)
-                txt = st.getText(doc)
+                st.getText(doc)
             }
-        }
-        if (txt.trim().length >= 40) return txt
-        // a scan: no text layer, read the first pages like pictures
-        val sb = StringBuilder()
-        runCatching {
-            ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { r ->
-                    for (i in 0 until minOf(6, r.pageCount)) {
-                        val bmp = r.openPage(i).use { p ->
-                            val w = 1400
-                            val h = (w * p.height / p.width.toFloat()).toInt().coerceIn(200, 3000)
-                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
-                                b.eraseColor(android.graphics.Color.WHITE)
-                                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            }
-                        }
-                        sb.append(recognizeLines(bmp).joinToString("") { it.text + if (it.eol) "\n" else " " }).append('\n')
-                        bmp.recycle()
+        }.getOrDefault("")
+    }
+
+    /** One page of a PDF as a picture (white background). */
+    fun renderPage(f: File, index: Int, width: Int = 1400): Bitmap? = runCatching {
+        ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { r ->
+                if (index >= r.pageCount) return null
+                r.openPage(index).use { p ->
+                    val h = (width * p.height / p.width.toFloat()).toInt().coerceIn(200, 3000)
+                    Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888).also { b ->
+                        b.eraseColor(android.graphics.Color.WHITE)
+                        p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     }
                 }
             }
         }
-        return sb.toString()
-    }
+    }.getOrNull()
 
-    private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.62f).build()) }
-
-    /** What is in the picture (English names, as the model knows them). */
-    suspend fun labelImage(bmp: Bitmap): List<String> = suspendCancellableCoroutine { cont ->
-        runCatching {
-            labeler.process(InputImage.fromBitmap(bmp, 0))
-                .addOnSuccessListener { r -> if (cont.isActive) cont.resume(r.map { it.text }) }
-                .addOnFailureListener { if (cont.isActive) cont.resume(emptyList()) }
-        }.onFailure { if (cont.isActive) cont.resume(emptyList()) }
+    private suspend fun pdfText(ctx: Context, f: File, allowCloud: Boolean): String? {
+        val txt = pdfLayerText(ctx, f)
+        if (txt.trim().length >= 40) return txt.lowercase()
+        // a scan: no text layer, the cloud reads the first pages
+        if (!allowCloud) return null
+        val pages = runCatching { ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { PdfRenderer(it).use { r -> r.pageCount } } }.getOrDefault(0)
+        if (pages == 0) return ""
+        val sb = StringBuilder()
+        cloudUsed++
+        for (i in 0 until minOf(4, pages)) {
+            val bmp = renderPage(f, i) ?: continue
+            try {
+                sb.append(Ai.ask(ctx, "Schreibe den gesamten Text dieser Dokumentseite wörtlich ab. Gib nur den Text aus, keine Kommentare.", bmp, maxTokens = 1500)).append('\n')
+            } finally { bmp.recycle() }
+        }
+        return sb.toString().lowercase()
     }
 
     /** What the index knows about a file (lower case text and label words), for names and sorting. */
@@ -201,25 +227,3 @@ object ImageIndex {
         return out
     }
 }
-
-/** German words for the labels the model finds most often (so "Hund" or "Strand" find the pictures). */
-private val DE_LABELS: Map<String, String> = mapOf(
-    "dog" to "hund", "cat" to "katze kater", "bird" to "vogel", "horse" to "pferd", "fish" to "fisch", "animal" to "tier", "pet" to "haustier",
-    "insect" to "insekt", "butterfly" to "schmetterling", "cow" to "kuh rind", "sheep" to "schaf", "rabbit" to "hase kaninchen",
-    "flower" to "blume blüte", "plant" to "pflanze", "tree" to "baum", "garden" to "garten", "leaf" to "blatt", "grass" to "gras wiese", "forest" to "wald",
-    "sky" to "himmel", "cloud" to "wolke wolken", "sun" to "sonne", "sunset" to "sonnenuntergang", "sunrise" to "sonnenaufgang", "night" to "nacht",
-    "mountain" to "berg berge", "hill" to "hügel", "snow" to "schnee", "ice" to "eis", "sea" to "meer", "ocean" to "ozean meer", "beach" to "strand",
-    "water" to "wasser", "lake" to "see", "river" to "fluss", "waterfall" to "wasserfall", "sand" to "sand", "island" to "insel", "landscape" to "landschaft",
-    "food" to "essen speise", "dish" to "gericht essen", "meal" to "mahlzeit essen", "fruit" to "obst frucht", "vegetable" to "gemüse", "dessert" to "nachtisch dessert",
-    "cake" to "kuchen torte", "pizza" to "pizza", "drink" to "getränk trinken", "coffee" to "kaffee", "bread" to "brot", "meat" to "fleisch", "cuisine" to "küche essen",
-    "car" to "auto wagen", "vehicle" to "fahrzeug", "bicycle" to "fahrrad rad", "motorcycle" to "motorrad", "bus" to "bus", "train" to "zug bahn", "airplane" to "flugzeug",
-    "aircraft" to "flugzeug", "boat" to "boot", "ship" to "schiff", "truck" to "lkw laster", "road" to "straße weg", "street" to "straße", "bridge" to "brücke",
-    "building" to "gebäude haus", "house" to "haus", "tower" to "turm", "church" to "kirche", "castle" to "burg schloss", "city" to "stadt", "skyscraper" to "hochhaus wolkenkratzer",
-    "room" to "zimmer raum", "furniture" to "möbel", "table" to "tisch", "chair" to "stuhl", "sofa" to "sofa couch", "bed" to "bett", "kitchen" to "küche", "window" to "fenster",
-    "person" to "person mensch", "people" to "menschen leute", "face" to "gesicht", "smile" to "lächeln", "child" to "kind", "baby" to "baby", "hair" to "haare", "crowd" to "menge",
-    "selfie" to "selfie", "clothing" to "kleidung", "shoe" to "schuh", "hat" to "hut mütze", "glasses" to "brille", "jeans" to "jeans hose", "dress" to "kleid",
-    "sport" to "sport", "ball" to "ball", "football" to "fußball", "concert" to "konzert", "stage" to "bühne", "fireworks" to "feuerwerk", "party" to "feier party",
-    "toy" to "spielzeug", "book" to "buch", "paper" to "papier", "text" to "text", "screenshot" to "bildschirmfoto", "art" to "kunst", "painting" to "gemälde", "poster" to "plakat",
-    "phone" to "handy telefon", "computer" to "computer rechner", "laptop" to "laptop", "screen" to "bildschirm", "television" to "fernseher", "camera" to "kamera",
-    "wedding" to "hochzeit", "christmas" to "weihnachten", "birthday" to "geburtstag", "fashion" to "mode", "jewellery" to "schmuck", "tattoo" to "tattoo",
-)

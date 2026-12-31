@@ -41,24 +41,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.android.gms.tasks.Task
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
-private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { c ->
-    addOnSuccessListener { if (c.isActive) c.resume(it) }
-    addOnFailureListener { if (c.isActive) c.resumeWithException(it) }
-}
-
-/** Languages offered in the pickers (all of them are supported by the offline translator). */
+/** Languages offered in the picker. */
 private val LANGS = listOf("de", "en", "es", "fr", "it", "pt", "nl", "pl", "tr", "ru", "uk", "ar", "zh", "ja", "ko", "hi",
     "sv", "da", "no", "fi", "cs", "el", "ro", "hu", "he", "vi", "id", "th")
 
@@ -70,12 +56,12 @@ private fun chunks(text: String): List<String> {
     val cur = StringBuilder()
     for (line in text.split('\n')) {
         var l = line
-        while (l.length > 1200) {
-            val cut = l.lastIndexOf(". ", 1200).let { if (it < 200) 1200 else it + 1 }
+        while (l.length > 3000) {
+            val cut = l.lastIndexOf(". ", 3000).let { if (it < 200) 3000 else it + 1 }
             if (cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
             out.add(l.substring(0, cut)); l = l.substring(cut).trimStart()
         }
-        if (cur.length + l.length > 1200 && cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
+        if (cur.length + l.length > 3000 && cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
         if (cur.isNotEmpty()) cur.append('\n')
         cur.append(l)
     }
@@ -85,53 +71,40 @@ private fun chunks(text: String): List<String> {
 
 private var lastTarget = "de"
 
-/** Translation on the phone (Google ML Kit): the language model is loaded once (about 30 MB), then it works without internet. */
+/** Translation by the cloud AI (NVIDIA key from the settings). The source language is detected by the model. */
 @Composable
 fun TranslateDialog(initialText: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var input by remember { mutableStateOf(initialText.take(12000)) }
-    var source by remember { mutableStateOf<String?>(null) }   // null = detect
     var target by remember { mutableStateOf(lastTarget) }
-    var detected by remember { mutableStateOf<String?>(null) }
     var output by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var srcMenu by remember { mutableStateOf(false) }
     var dstMenu by remember { mutableStateOf(false) }
+    val hasKey = remember { Ai.ready(ctx) }
 
-    LaunchedEffect(input, source, target) {
+    LaunchedEffect(input, target) {
         lastTarget = target
-        delay(500)
+        if (!hasKey) { error = "Zum Übersetzen wird der NVIDIA-Key gebraucht. Trage ihn in den Einstellungen unter „KI (NVIDIA)“ ein."; return@LaunchedEffect }
+        delay(900)
         if (input.isBlank()) { output = ""; error = null; busy = false; return@LaunchedEffect }
-        busy = true; error = null
+        busy = true; error = null; output = ""
         try {
-            val srcTag = source ?: run {
-                val t = LanguageIdentification.getClient().identifyLanguage(input.take(600)).awaitTask()
-                if (t == "und") null else t
-            }
-            detected = srcTag
-            val all = TranslateLanguage.getAllLanguages()
-            if (srcTag == null || srcTag !in all) { error = "Die Sprache wurde nicht erkannt. Wähle sie oben aus."; output = ""; busy = false; return@LaunchedEffect }
-            if (srcTag == target) { output = input; busy = false; return@LaunchedEffect }
-            val tr = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(srcTag).setTargetLanguage(target).build())
-            try {
-                status = "Sprachmodell wird geladen (nur beim ersten Mal, braucht Internet) …"
-                tr.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitTask()
-                status = ""
-                val sb = StringBuilder()
-                for (part in chunks(input)) {
-                    if (sb.isNotEmpty()) sb.append('\n')
-                    sb.append(tr.translate(part).awaitTask())
-                }
+            val sb = StringBuilder()
+            for (part in chunks(input)) {
+                val a = Ai.ask(ctx, "Übersetze den folgenden Text ins ${langName(target)}. Ist er schon in dieser Sprache, gib ihn unverändert aus. " +
+                    "Behalte Zeilenumbrüche und Aufzählungen bei. Gib nur die Übersetzung aus, keine Erklärungen.\n\n" + part, maxTokens = 3000, temperature = 0.1f)
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(a)
                 output = sb.toString()
-            } finally { tr.close() }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: AiError) {
+            error = e.message
         } catch (e: Throwable) {
-            error = "Übersetzen nicht möglich: " + (e.message ?: e.javaClass.simpleName) + ". Beim ersten Mal wird eine Internetverbindung für das Sprachmodell gebraucht."
+            error = "Übersetzen nicht möglich: " + (e.message ?: e.javaClass.simpleName)
         }
-        status = ""
         busy = false
     }
 
@@ -143,15 +116,7 @@ fun TranslateDialog(initialText: String, onDismiss: () -> Unit) {
                     Text("Übersetzen", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        OutlinedButton({ srcMenu = true }, Modifier.fillMaxWidth()) {
-                            Text(if (source == null) "Erkennen" + (detected?.let { " (${langName(it)})" } ?: "") else langName(source!!), maxLines = 1)
-                        }
-                        DropdownMenu(srcMenu, { srcMenu = false }) {
-                            DropdownMenuItem({ Text("Automatisch erkennen") }, { source = null; srcMenu = false })
-                            LANGS.forEach { t -> DropdownMenuItem({ Text(langName(t)) }, { source = t; srcMenu = false }) }
-                        }
-                    }
+                    Text("Sprache wird erkannt", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
                     Box(Modifier.weight(1f)) {
                         OutlinedButton({ dstMenu = true }, Modifier.fillMaxWidth()) { Text(langName(target), maxLines = 1) }
@@ -172,7 +137,6 @@ fun TranslateDialog(initialText: String, onDismiss: () -> Unit) {
                 Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp)) {
                     val e = error
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         if (e != null) Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         SelectionContainer { Text(output, style = MaterialTheme.typography.bodyLarge) }
                     }

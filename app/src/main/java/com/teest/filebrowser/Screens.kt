@@ -314,10 +314,26 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
     var sortMenu by remember { mutableStateOf(false) }
     val opts = SearchOpts(query, type, minSize, age, content)
     var busy by remember { mutableStateOf(false) }
+    var askConsent by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(smart) {
-        // first use: build the index of picture content / text in the background
-        if (smart && !ImageIndex.running) ImageIndex.start(ctx, state.volumes.map { it.root })
+        // first use: build the index in the background (pictures go to the cloud AI only after the user agreed once)
+        if (smart && !ImageIndex.running) {
+            if (Ai.ready(ctx) && !Ai.indexConsent(ctx)) askConsent = true
+            else ImageIndex.start(ctx, state.volumes.map { it.root })
+        }
     }
+    if (askConsent) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askConsent = false },
+        title = { Text("Bilder an NVIDIA senden?") },
+        text = { Text("Für die Suche nach Bildinhalt und Text werden deine Fotos und gescannten PDFs verkleinert an die NVIDIA-API gesendet und dort von einem KI-Modell gelesen. " +
+            "Pro Durchlauf sind es höchstens 300 Dateien, die neuesten zuerst, und es zählt gegen das Kontingent deines Keys. Ohne Zustimmung werden nur PDFs mit Text durchsucht.") },
+        confirmButton = { androidx.compose.material3.TextButton({
+            Ai.setIndexConsent(ctx, true); askConsent = false; ImageIndex.start(ctx, state.volumes.map { it.root })
+        }) { Text("Erlauben") } },
+        dismissButton = { androidx.compose.material3.TextButton({
+            askConsent = false; ImageIndex.start(ctx, state.volumes.map { it.root })
+        }) { Text("Nur PDFs") } },
+    )
     val indexTick = if (smart) ImageIndex.tick else 0
     val found by produceState<List<File>>(emptyList(), query, type, minSize, age, content, smart, indexTick, state.version) {
         if (!opts.active) { value = emptyList(); busy = false; return@produceState }
@@ -404,12 +420,17 @@ fun SearchScreen(state: AppState, recents: RecentStore, root: File) {
                                 Text(ImageIndex.current, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             } else {
                                 Text("${ImageIndex.count(ctx)} Dateien im Index", style = MaterialTheme.typography.labelLarge)
-                                Text("Gefunden werden Text in Bildern, gescannte PDFs und Motive (z. B. Hund, Strand). Alles bleibt auf dem Gerät.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val hint = ImageIndex.error
+                                    ?: if (!Ai.ready(ctx)) "Bilder und Scans lesen geht mit deinem NVIDIA-Key (Einstellungen → KI). Bis dahin werden nur PDFs mit Text durchsucht."
+                                    else "Gefunden werden Text in Bildern, gescannte PDFs und Motive (z. B. Hund, Strand). Der Index liegt auf dem Gerät, gelesen wird über die NVIDIA-API."
+                                Text(hint, style = MaterialTheme.typography.bodySmall,
+                                    color = if (ImageIndex.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         androidx.compose.material3.TextButton({
-                            if (ImageIndex.running) ImageIndex.stop() else ImageIndex.start(ctx, state.volumes.map { it.root })
+                            if (ImageIndex.running) ImageIndex.stop()
+                            else if (Ai.ready(ctx) && !Ai.indexConsent(ctx)) askConsent = true
+                            else ImageIndex.start(ctx, state.volumes.map { it.root })
                         }) { Text(if (ImageIndex.running) "Stopp" else "Aktualisieren") }
                     }
                 }

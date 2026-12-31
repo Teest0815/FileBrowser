@@ -439,6 +439,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                     Switch(settings.mediaBar, { settings.chooseMediaBar(it) })
                 }
                 }
+            Group("KI (NVIDIA)") { AiSettings() }
             Group("Updates") {
                 Row(Modifier.fillMaxWidth().clickable { settings.chooseAutoUpdate(!settings.autoUpdate) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
