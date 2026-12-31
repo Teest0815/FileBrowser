@@ -124,7 +124,7 @@ fun runConversion(ctx: Context, tool: ConvertTool, uris: List<Uri>, format: Stri
         ConvertTool.ToMp3 -> for (u in uris) results += audioToMp3(ctx, uriToFile(ctx, u), out, format.substringBefore(' ').toIntOrNull() ?: 192)
 
         ConvertTool.PdfMerge -> {
-            com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+            PdfFonts.init(ctx.applicationContext)
             val merger = com.tom_roush.pdfbox.multipdf.PDFMergerUtility()
             val tmp = uniqueFile(out, "Zusammengefügt.pdf")
             val docs = ArrayList<com.tom_roush.pdfbox.pdmodel.PDDocument>()

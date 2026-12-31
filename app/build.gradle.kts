@@ -66,6 +66,14 @@ android {
     buildFeatures { compose = true }
 }
 
+// The Chinese/Japanese/Korean character tables of PDFBox (1.2 MB packed) are not shipped in the app: they come with the plugin
+// "PDF-Schriften" when someone needs them (PdfFonts.kt). Take them out of the merged assets before they are packaged.
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Assets") && !name.contains("Test", ignoreCase = true)) {
+        doLast { outputs.files.forEach { d -> File(d, "com/tom_roush/fontbox/resources/cmap").deleteRecursively() } }
+    }
+}
+
 dependencies {
     implementation(project(":plugin-api"))
     implementation("androidx.core:core-ktx:1.13.1")

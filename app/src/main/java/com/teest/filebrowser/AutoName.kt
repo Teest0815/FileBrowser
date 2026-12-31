@@ -33,7 +33,7 @@ object AutoName {
     }
 
     private fun pdfLayerText(ctx: Context, f: File): String = runCatching {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx)
+        PdfFonts.init(ctx)
         com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { doc ->
             val st = com.tom_roush.pdfbox.text.PDFTextStripper()
             st.startPage = 1; st.endPage = minOf(3, doc.numberOfPages)
@@ -57,7 +57,7 @@ object AutoName {
             }
             ext == "pdf" -> {
                 val meta = runCatching {
-                    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx)
+                    PdfFonts.init(ctx)
                     com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { it.documentInformation?.title }
                 }.getOrNull()?.let { clean(it) }?.takeIf { it.length in 4..90 && it.count { c -> c.isLetter() } >= 4 && !it.endsWith(".doc") && !it.endsWith(".docx") }
                 meta ?: titleFrom(pdfLayerText(ctx, f)) ?: ai?.nameFor(f.path)

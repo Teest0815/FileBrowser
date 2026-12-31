@@ -96,7 +96,7 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
         if (!boxTried) {
             boxTried = true
             boxDoc = if (file.length() > 80L * 1024 * 1024) null else try {
-                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(appCtx)
+                PdfFonts.init(appCtx)
                 com.tom_roush.pdfbox.pdmodel.PDDocument.load(file)
             } catch (_: Throwable) { null }
         }
@@ -152,6 +152,7 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
 
     /** Text of one page with a normalized rectangle for every character. */
     fun pageText(i: Int): PageText? = textCache[i] ?: try {
+        if (PdfFonts.installed(appCtx)) PdfFonts.init(appCtx)   // the plugin may have been installed while this PDF is open
         val d = box() ?: return null
         val pg = d.getPage(i)
         val cb = pg.cropBox
@@ -176,7 +177,10 @@ private class PdfHolder(private val appCtx: android.content.Context, private val
         st.startPage = i + 1; st.endPage = i + 1
         st.getText(d)
         PageText(st.sb.toString(), st.rects).also { textCache[i] = it }
-    } catch (_: Throwable) { null }
+    } catch (e: Throwable) {
+        PdfFonts.note(e)   // a missing character table: the viewer offers the "PDF-Schriften" plugin
+        null
+    }
 
     suspend fun search(q: String): List<PdfHit> {
         val query = q.trim().replace(Regex("\\s+"), " ")
@@ -263,6 +267,16 @@ val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
 fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
     val ctx = LocalContext.current
     val holder = remember(file) { runCatching { PdfHolder(ctx.applicationContext, file) }.getOrNull() }
+    var fontsAsked by remember(file) { mutableStateOf(false) }
+    if (PdfFonts.missing && !fontsAsked && !PdfFonts.installed(ctx)) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { fontsAsked = true; PdfFonts.missing = false },
+        title = { Text("Schriften für dieses PDF fehlen") },
+        text = { Text("Das PDF enthält asiatischen Text (Chinesisch, Japanisch oder Koreanisch). Die Seite wird angezeigt, aber Suchen, Markieren und Kopieren geht erst mit dem Plugin „PDF-Schriften (Asien)“ (ca. 3 MB), das du im Plugin-Store installierst.") },
+        confirmButton = { androidx.compose.material3.TextButton({
+            fontsAsked = true; PdfFonts.missing = false; state.selected.clear(); state.stack.add(Screen.Plugins)
+        }) { Text("Zum Plugin-Store") } },
+        dismissButton = { androidx.compose.material3.TextButton({ fontsAsked = true; PdfFonts.missing = false }) { Text("Nicht jetzt") } },
+    )
     DisposableEffect(holder) { onDispose { holder?.close() } }
     val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
 

@@ -82,7 +82,7 @@ class TocItem(val title: String, val page: Int, val level: Int)
 
 /** The outline ("Inhaltsverzeichnis") stored in the PDF, flattened with its depth. */
 fun loadOutline(ctx: Context, file: File): List<TocItem> = runCatching {
-    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+    PdfFonts.init(ctx.applicationContext)
     com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { doc ->
         val out = ArrayList<TocItem>()
         val root = doc.documentCatalog.documentOutline ?: return@use out

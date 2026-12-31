@@ -474,7 +474,7 @@ fun savePdfEdits(
     ctx: Context, file: File, out: File, values: Map<String, String>, sizes: Map<String, Float>, fonts: Map<String, Int>,
     bold: Map<String, Boolean>, italic: Map<String, Boolean>, items: List<EditItem>,
 ): Boolean = try {
-    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+    PdfFonts.init(ctx.applicationContext)
     val doc = PDDocument.load(file)
     try { saveFormCopy(doc, values, out, sizes, fonts, bold, italic) { drawEditItems(it, items) } } finally { runCatching { doc.close() } }
 } catch (_: Throwable) { false }

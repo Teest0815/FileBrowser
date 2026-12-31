@@ -67,7 +67,7 @@ private class ThumbSource(file: File) {
 
 private suspend fun buildPdf(ctx: Context, sources: List<File>, list: List<PgItem>, out: File): Boolean = withContext(Dispatchers.IO) {
     try {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx.applicationContext)
+        PdfFonts.init(ctx.applicationContext)
         val docs = HashMap<Int, PDDocument>()
         val dst = PDDocument()
         try {

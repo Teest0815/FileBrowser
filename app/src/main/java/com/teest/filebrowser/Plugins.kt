@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Refresh
@@ -62,6 +63,8 @@ class PluginInfo(
     val fullscreen: Boolean = false,
     /** added by the user from an APK file (not signed by us) */
     val custom: Boolean = false,
+    /** a package of data only (no code, nothing to open) */
+    val data: Boolean = false,
 )
 
 val PLUGINS: List<PluginInfo> = listOf(
@@ -100,6 +103,11 @@ val PLUGINS: List<PluginInfo> = listOf(
         "scan", "Dokumente scannen",
         "Dokumente mit der Kamera scannen: Kanten werden erkannt, die Seite begradigt und aufgeräumt. Mehrere Seiten werden zu einer PDF (und auf Wunsch auch als Bilder) gespeichert. Gescannte PDFs lassen sich danach in der Suche über ihren Text finden.",
         "com.teest.filebrowser.scan", "Plugin-Scan.apk", "com.teest.filebrowser.scan.Entry", Icons.Filled.DocumentScanner, fullscreen = true,
+    ),
+    PluginInfo(
+        "pdffonts", "PDF-Schriften (Asien)",
+        "Zeichentabellen für PDFs mit chinesischem, japanischem oder koreanischem Text. Ohne dieses Paket werden solche PDFs angezeigt, aber Suchen, Markieren und Kopieren von Text klappt dort nicht.",
+        "com.teest.filebrowser.pdffonts", "Plugin-PdfFonts.apk", "", Icons.Filled.TextFields, inDrawer = false, data = true,
     ),
     PluginInfo(
         "ai", "KI-Funktionen",
@@ -240,6 +248,7 @@ object PluginManager {
         loaded[id]?.let { return it.entry }
         if (id in failed) return null
         val p = info(id) ?: return null
+        if (p.data) return null
         val f = fileOf(ctx, id)
         val v = verify(ctx, f, p)
         if (v == null) { failed.add(id); return null }
@@ -358,7 +367,7 @@ private class HostImpl(private val app: Context, private val id: String, private
         a.startScan(pageLimit) { dir -> callback.onPath(dir) }
     }
     override fun pdfText(path: String, maxPages: Int): String = runCatching {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
+        PdfFonts.init(app)
         com.tom_roush.pdfbox.pdmodel.PDDocument.load(File(path)).use { doc ->
             val st = com.tom_roush.pdfbox.text.PDFTextStripper()
             st.startPage = 1; st.endPage = minOf(maxPages.coerceAtLeast(1), doc.numberOfPages)
@@ -654,7 +663,7 @@ fun PluginsScreen(state: AppState) {
                                 Button({ install(p) }, enabled = avail != null && busy == null) { Text("Installieren") }
                             } else {
                                 if (update) Button({ install(p) }, enabled = busy == null) { Text("Aktualisieren") }
-                                OutlinedButton({ state.selected.clear(); state.stack.add(Screen.PluginView(p.id)) }) { Text("Öffnen") }
+                                if (!p.data) OutlinedButton({ state.selected.clear(); state.stack.add(Screen.PluginView(p.id)) }) { Text("Öffnen") }
                                 TextButton({ PluginManager.remove(ctx, p.id) }) { Text("Entfernen") }
                             }
                         }
