@@ -364,6 +364,9 @@ fun appDataSizes(ctx: Context): List<Pair<String, Long>> {
             val plugins = File(top, "plugins")
             out.add("Plugins (APK und Code)" to dirSize(plugins))
             top.listFiles()?.filter { it.name != "plugins" }?.forEach { out.add("Eigene Daten: " + it.name to dirSize(it)) }
+        } else if (top.name == "no_backup") {
+            // system libraries keep their data here (ML Kit models, ...): show each one, not only the total
+            top.listFiles()?.forEach { out.add("no_backup/" + it.name to dirSize(it)) }
         } else out.add((names[top.name] ?: ("Ordner " + top.name)) to dirSize(top))
     }
     // folders on the shared storage that Android counts to the app, too (Android/data/<app>)

@@ -30,6 +30,8 @@ class FilesApp : Application(), ImageLoaderFactory {
         Thread {
             runCatching {
                 val prefs = getSharedPreferences("housekeeping", MODE_PRIVATE)
+                // models of the removed on-device AI (translator, language detection, image labels) that older versions downloaded: nothing uses them now
+                noBackupFilesDir.listFiles()?.filter { it.name.startsWith("com.google.mlkit") }?.forEach { it.deleteRecursively() }
                 // the index belongs to the AI plugin: without the plugin it has no business on the phone (older versions built it in the app)
                 if (!PluginManager.installed(this, "ai")) databaseList().filter { it.startsWith("ai_index") }.forEach { deleteDatabase(it) }
                 if (!prefs.getBoolean("index6k", false) && "ai_index.db" in databaseList()) {
