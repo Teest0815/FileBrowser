@@ -59,7 +59,9 @@ android {
     packaging {
         resources {
             excludes += listOf("META-INF/versions/**", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST",
-                "META-INF/*.kotlin_module", "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/MANIFEST.MF")
+                "META-INF/*.kotlin_module", "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/MANIFEST.MF",
+                // BouncyCastle ships 1.2 MB of data for post-quantum keys and cert-path texts that nothing here uses (the app drops them too)
+                "org/bouncycastle/pqc/**", "org/bouncycastle/x509/**", "org/bouncycastle/**/*.properties")
         }
     }
 }

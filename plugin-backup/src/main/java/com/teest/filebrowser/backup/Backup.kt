@@ -154,8 +154,6 @@ object Backup {
         schedule(t, true)
     }
 
-    fun isRunning(id: Int) = progress.containsKey(id)
-
     /** Backs up one task. Blocks until done - call from a background thread. */
     fun run(t: Task, manual: Boolean) {
         synchronized(progress) { if (progress.containsKey(t.id)) return; progress[t.id] = 0f }
