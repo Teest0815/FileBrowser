@@ -348,20 +348,29 @@ fun clearAppCache(ctx: Context) {
 
 fun dirSize(f: File?): Long = if (f == null || !f.exists()) 0L else if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-/** What the app keeps on the phone, by kind: label to bytes (biggest first). The code the system compiled for the app itself is not in here. */
+/**
+ * What the app keeps on the phone: label to bytes (biggest first). Everything in the app's data folder is counted, so the sum matches what
+ * Android shows as "Daten"; folders without a friendly name are listed by their real name. The code the system compiled for the app is not in here.
+ */
 fun appDataSizes(ctx: Context): List<Pair<String, Long>> {
+    val out = ArrayList<Pair<String, Long>>()
     val data = ctx.dataDir
-    val plugins = File(ctx.filesDir, "plugins")
-    val pluginFiles = dirSize(plugins)
-    val dbs = ctx.databaseList().sumOf { dirSize(ctx.getDatabasePath(it)) }
-    val web = dirSize(File(data, "app_webview"))
-    val code = dirSize(ctx.codeCacheDir)
-    val cache = dirSize(ctx.cacheDir) + dirSize(ctx.externalCacheDir)
-    val other = (dirSize(ctx.filesDir) - pluginFiles).coerceAtLeast(0L)
-    return listOf(
-        "Plugins (installierte APKs)" to pluginFiles, "Zwischenspeicher" to cache, "Bildindex und Datenbanken" to dbs,
-        "Plugin-Code (vorübersetzt)" to code, "Webseiten-Daten" to web, "Eigene Daten (Symbole, Dokumente)" to other,
-    ).sortedByDescending { it.second }
+    val names = mapOf(
+        "cache" to "Zwischenspeicher", "code_cache" to "Plugin-Code (vorübersetzt)", "databases" to "Bildindex und Datenbanken",
+        "app_webview" to "Webseiten-Daten", "shared_prefs" to "Einstellungen",
+    )
+    data.listFiles()?.forEach { top ->
+        if (top.name == "files") {
+            val plugins = File(top, "plugins")
+            out.add("Plugins (APK und Code)" to dirSize(plugins))
+            top.listFiles()?.filter { it.name != "plugins" }?.forEach { out.add("Eigene Daten: " + it.name to dirSize(it)) }
+        } else out.add((names[top.name] ?: ("Ordner " + top.name)) to dirSize(top))
+    }
+    // folders on the shared storage that Android counts to the app, too (Android/data/<app>)
+    ctx.getExternalFilesDir(null)?.let { out.add("Externer App-Ordner (files)" to dirSize(it)) }
+    ctx.externalCacheDir?.let { out.add("Externer Zwischenspeicher" to dirSize(it)) }
+    ctx.obbDir?.let { if (it.exists()) out.add("OBB-Daten" to dirSize(it)) }
+    return out.filter { it.second > 0 }.sortedByDescending { it.second }
 }
 
 fun appCacheSize(ctx: Context): Long =
