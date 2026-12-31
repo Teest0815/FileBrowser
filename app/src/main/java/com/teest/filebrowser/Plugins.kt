@@ -295,6 +295,7 @@ object PluginManager {
         val f = fileOf(ctx, id)
         f.setWritable(true); f.delete()
         File(ctx.codeCacheDir, "plugin-$id").deleteRecursively()
+        if (id == "ai") ctx.databaseList().filter { it.startsWith("ai_index") }.forEach { ctx.deleteDatabase(it) }
         if (isLoaded(id)) restartNeeded = true
         failed.remove(id)
         if (customList.removeAll { it.id == id }) saveCustom(ctx)

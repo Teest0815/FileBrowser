@@ -12,8 +12,9 @@ import kotlin.coroutines.resume
 
 /** The AI plugin's service, or null if the plugin is not installed. */
 fun aiService(ctx: android.content.Context): AiService? {
+    if (!PluginManager.installed(ctx, "ai")) return null   // removed (maybe this session): nothing of the AI features is used
     AiBridge.service?.let { return it }
-    if (PluginManager.installed(ctx, "ai")) PluginManager.entry(ctx, "ai")
+    PluginManager.entry(ctx, "ai")
     return AiBridge.service
 }
 
