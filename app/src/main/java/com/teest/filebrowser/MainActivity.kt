@@ -235,7 +235,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) PdfLock.clear(this) // unlocked PDF copies must not stay in the cache
+        if (isFinishing) { PdfLock.clear(this); clearAppCache(this) } // unlocked PDF copies and temp files must not stay
         super.onDestroy()
     }
 

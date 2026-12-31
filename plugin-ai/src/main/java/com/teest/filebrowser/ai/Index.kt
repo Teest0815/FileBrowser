@@ -59,7 +59,7 @@ object Index {
         count = runCatching { open().rawQuery("SELECT COUNT(*) FROM docs", null).use { if (it.moveToFirst()) it.getInt(0) else 0 } }.getOrDefault(0)
     }
 
-    fun clear() { stop(); runCatching { open().execSQL("DELETE FROM docs") }; refreshCount(); tick++ }
+    fun clear() { stop(); runCatching { open().execSQL("DELETE FROM docs"); open().execSQL("VACUUM") }; refreshCount(); tick++ }
 
     fun stop() { job?.cancel(); running = false }
 
@@ -106,7 +106,7 @@ object Index {
             val (text, labels) = res
             val cv = ContentValues().apply {
                 put("path", f.path); put("mtime", f.lastModified()); put("size", f.length())
-                put("text", text.lowercase().take(30_000)); put("labels", labels)
+                put("text", text.lowercase().take(6_000)); put("labels", labels.take(1_200))
             }
             d.insertWithOnConflict("docs", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             done++
@@ -116,6 +116,8 @@ object Index {
         val gone = ArrayList<String>()
         d.rawQuery("SELECT path FROM docs", null).use { while (it.moveToNext()) { val p = it.getString(0); if (!File(p).exists()) gone.add(p) } }
         gone.forEach { d.delete("docs", "path = ?", arrayOf(it)) }
+        // deleted rows leave empty space in the file: give it back
+        if (gone.size > 50) runCatching { d.execSQL("VACUUM") }
     }
 
     // ───────── reading ─────────

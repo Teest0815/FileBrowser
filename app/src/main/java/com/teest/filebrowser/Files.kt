@@ -346,5 +346,23 @@ fun clearAppCache(ctx: Context) {
     runCatching { ctx.externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } }
 }
 
+fun dirSize(f: File?): Long = if (f == null || !f.exists()) 0L else if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+/** What the app keeps on the phone, by kind: label to bytes (biggest first). The code the system compiled for the app itself is not in here. */
+fun appDataSizes(ctx: Context): List<Pair<String, Long>> {
+    val data = ctx.dataDir
+    val plugins = File(ctx.filesDir, "plugins")
+    val pluginFiles = dirSize(plugins)
+    val dbs = ctx.databaseList().sumOf { dirSize(ctx.getDatabasePath(it)) }
+    val web = dirSize(File(data, "app_webview"))
+    val code = dirSize(ctx.codeCacheDir)
+    val cache = dirSize(ctx.cacheDir) + dirSize(ctx.externalCacheDir)
+    val other = (dirSize(ctx.filesDir) - pluginFiles).coerceAtLeast(0L)
+    return listOf(
+        "Plugins (installierte APKs)" to pluginFiles, "Zwischenspeicher" to cache, "Bildindex und Datenbanken" to dbs,
+        "Plugin-Code (vorübersetzt)" to code, "Webseiten-Daten" to web, "Eigene Daten (Symbole, Dokumente)" to other,
+    ).sortedByDescending { it.second }
+}
+
 fun appCacheSize(ctx: Context): Long =
     (listOfNotNull(ctx.cacheDir, ctx.externalCacheDir)).sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }

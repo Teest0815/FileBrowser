@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 enum class ThemeMode(val label: String) { System("Wie System"), Light("Hell"), Dark("Dunkel") }
 
@@ -474,6 +475,30 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 var cacheSize by remember { mutableStateOf(appCacheSize(ctx)) }
                 TextButton({ clearAppCache(ctx); cacheSize = appCacheSize(ctx); toast(ctx, "Cache geleert") },
                     Modifier.padding(horizontal = 8.dp)) { Text("Cache leeren (${formatSize(cacheSize)})") }
+                var sizes by remember { mutableStateOf<List<Pair<String, Long>>?>(null) }
+                androidx.compose.runtime.LaunchedEffect(cacheSize) {
+                    sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { appDataSizes(ctx) }
+                }
+                SubHead("Speicher der App" + (sizes?.let { s -> " (" + formatSize(s.sumOf { it.second }) + ")" } ?: ""))
+                sizes?.forEach { (name, bytes) ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                        Text(formatSize(bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                TextButton({
+                    runCatching { aiService(ctx)?.clearIndex() }
+                    scope.launch {
+                        // the database is gone for good when the plugin is not there to empty it
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (aiService(ctx) == null) ctx.databaseList().filter { it.startsWith("ai_index") }.forEach { ctx.deleteDatabase(it) } }
+                        cacheSize = appCacheSize(ctx); toast(ctx, "Bildindex geleert")
+                    }
+                }, Modifier.padding(horizontal = 8.dp)) { Text("Bildindex leeren") }
+                TextButton({
+                    runCatching { android.webkit.WebStorage.getInstance().deleteAllData(); android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+                    cacheSize = appCacheSize(ctx); toast(ctx, "Webseiten-Daten gelöscht")
+                }, Modifier.padding(horizontal = 8.dp)) { Text("Webseiten-Daten löschen (Cookies, lokale Speicher)") }
                 TextButton({ state.pins.clear(); state.savePins(); toast(ctx, "Pins entfernt") },
                     Modifier.padding(horizontal = 8.dp)) { Text("Alle angepinnten Dateien lösen") }
 

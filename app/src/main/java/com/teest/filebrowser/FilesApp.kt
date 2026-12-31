@@ -26,6 +26,12 @@ class FilesApp : Application(), ImageLoaderFactory {
         super.onCreate()
         clearAppCache(this)
         PluginManager.loadCustom(this)
+        // leftovers of plugins that are not installed any more (compiled code, old APKs)
+        runCatching {
+            codeCacheDir.listFiles()?.forEach { d ->
+                if (d.name.startsWith("plugin-") && !PluginManager.installed(this, d.name.removePrefix("plugin-"))) d.deleteRecursively()
+            }
+        }
         // plugins with background jobs (auto backup) plan their next run when they are loaded
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             runCatching { if (PluginManager.installed(this, "backup")) PluginManager.entry(this, "backup") }

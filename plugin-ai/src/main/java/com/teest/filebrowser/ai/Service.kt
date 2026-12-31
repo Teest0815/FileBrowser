@@ -24,6 +24,7 @@ object AiServiceImpl : AiService {
     override fun indexTick() = Index.tick
     override fun startIndex(roots: List<String>) = Index.start(roots.map { File(it) })
     override fun stopIndex() = Index.stop()
+    override fun clearIndex() = Index.clear()
     override fun search(query: String, rootPath: String): List<String> = Index.search(query, File(rootPath)).map { it.path }
 
     private const val NAME_PROMPT = "Gib einen kurzen, sprechenden Dateinamen für diesen Inhalt: höchstens 5 Wörter, Deutsch, ohne Dateiendung, " +

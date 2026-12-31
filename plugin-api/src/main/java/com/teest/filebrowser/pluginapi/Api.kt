@@ -110,6 +110,8 @@ interface AiService {
     fun indexTick(): Int
     fun startIndex(roots: List<String>)
     fun stopIndex()
+    /** Empties the index and gives the space back. */
+    fun clearIndex()
     /** files below [rootPath] whose text/keywords contain all words of [query] */
     fun search(query: String, rootPath: String): List<String>
     /** A suggested name (without extension) for a picture or scanned PDF from what the AI sees; "" if none. */
