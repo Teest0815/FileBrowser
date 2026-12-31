@@ -26,6 +26,20 @@ class FilesApp : Application(), ImageLoaderFactory {
         super.onCreate()
         clearAppCache(this)
         PluginManager.loadCustom(this)
+        // the picture/PDF index used to keep up to 30 000 characters per file: cut it down once and give the space back
+        Thread {
+            runCatching {
+                val prefs = getSharedPreferences("housekeeping", MODE_PRIVATE)
+                if (!prefs.getBoolean("index6k", false) && "ai_index.db" in databaseList()) {
+                    val d = openOrCreateDatabase("ai_index.db", MODE_PRIVATE, null)
+                    try {
+                        d.execSQL("UPDATE docs SET text = substr(text, 1, 6000), labels = substr(labels, 1, 1200) WHERE length(text) > 6000 OR length(labels) > 1200")
+                        d.execSQL("VACUUM")
+                    } finally { d.close() }
+                }
+                prefs.edit().putBoolean("index6k", true).apply()
+            }
+        }.start()
         // leftovers of plugins that are not installed any more (compiled code, old APKs)
         runCatching {
             codeCacheDir.listFiles()?.forEach { d ->
