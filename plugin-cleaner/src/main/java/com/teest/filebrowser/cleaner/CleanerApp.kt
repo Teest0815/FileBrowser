@@ -77,6 +77,7 @@ private fun pickFolder() {
 
 @Composable
 fun CleanerApp() {
+    if (Dup.active) { DupScreen(); return }
     KitScreen("Foto-Aufräumer", actions = {
         if (Cl.folder != null) IconButton({ pickFolder() }) { Icon(Icons.Filled.FolderOpen, "Ordner wählen") }
     }) {
@@ -115,6 +116,13 @@ private fun StartScreen() {
         OutlinedButton({ pickFolder() }, Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Icon(Icons.Filled.FolderOpen, null); Spacer(Modifier.width(10.dp)); Text("Anderen Ordner wählen")
         }
+        Text("Doppelte Fotos", Modifier.padding(top = 28.dp), style = MaterialTheme.typography.titleMedium)
+        Text("Findet identische und ähnliche Fotos (Serienbilder, Kopien) und lässt dich die überflüssigen löschen.",
+            Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        FilledTonalButton({ Dup.scanAll() }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Duplikate in allen Fotos suchen") }
+        OutlinedButton({
+            Kit.host.pickFolder(null, object : PathCallback { override fun onPath(path: String) { Dup.scanFolder(path) } })
+        }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Duplikate in einem Ordner suchen") }
     }
 }
 
