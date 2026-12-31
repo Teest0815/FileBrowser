@@ -91,14 +91,23 @@ fun loadSquare(f: File, size: Int): Bitmap? = runCatching {
  * The picture as a white silhouette (alpha only), the way the Nothing launcher draws app icons. A transparent picture uses its
  * alpha; otherwise everything that differs from the background colour (median of the border) counts as the motif.
  * Returns the picture unchanged if no clear motif is found.
+ * [detail] 0 = a flat silhouette; towards 1 the inner structure of the motif stays visible (fainter white where the picture is close to the
+ * background colour or dark), so a detailed picture does not turn into a blob.
  */
-fun monochrome(src: Bitmap): Bitmap {
-    val n = 128
+fun monochrome(src: Bitmap, detail: Float = 0f): Bitmap {
+    val n = if (detail > 0.01f) 256 else 128
     val b = Bitmap.createScaledBitmap(src, n, n, true)
     val px = IntArray(n * n); b.getPixels(px, 0, n, 0, 0, n, n)
     val mask = FloatArray(n * n)
+    val tone = FloatArray(n * n) { 1f }
     if (px.any { (it ushr 24) < 250 }) {
-        for (i in px.indices) mask[i] = (px[i] ushr 24) / 255f
+        for (i in px.indices) {
+            mask[i] = (px[i] ushr 24) / 255f
+            if (detail > 0.01f) {
+                val l = (0.299f * ((px[i] shr 16) and 255) + 0.587f * ((px[i] shr 8) and 255) + 0.114f * (px[i] and 255)) / 255f
+                tone[i] = l
+            }
+        }
     } else {
         fun med(sel: (Int) -> Int): Int {
             val v = ArrayList<Int>()
@@ -110,11 +119,22 @@ fun monochrome(src: Bitmap): Bitmap {
             val dr = ((px[i] shr 16) and 255) - br; val dg = ((px[i] shr 8) and 255) - bg; val db = (px[i] and 255) - bb
             val d = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toFloat())
             mask[i] = ((d - 30f) / 40f).coerceIn(0f, 1f)
+            tone[i] = d
         }
+        if (detail > 0.01f) {
+            // how far from the background a pixel is, relative to the strongest one: this keeps edges and inner shapes
+            val mx = (tone.maxOrNull() ?: 1f).coerceAtLeast(1f)
+            for (i in tone.indices) tone[i] = (tone[i] / mx).coerceIn(0f, 1f)
+        }
+    }
+    if (detail > 0.01f && px.any { (it ushr 24) < 250 }) {
+        // a transparent picture: lift the shadows a little so dark details do not vanish
+        for (i in tone.indices) tone[i] = Math.pow(tone[i].toDouble(), 0.6).toFloat()
     }
     val cover = mask.count { it > 0.5f } / mask.size.toFloat()
     if (cover < 0.02f || cover > 0.85f) return src
-    val out = IntArray(n * n) { (((mask[it] * 255f).toInt().coerceIn(0, 255)) shl 24) or 0xFFFFFF }
+    val dt = detail.coerceIn(0f, 1f)
+    val out = IntArray(n * n) { (((mask[it] * ((1f - dt) + dt * tone[it]) * 255f).toInt().coerceIn(0, 255)) shl 24) or 0xFFFFFF }
     return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
 }
 
@@ -123,7 +143,7 @@ fun monochrome(src: Bitmap): Bitmap {
  * With a picture: [photo] = the picture fills the whole icon (own picture); otherwise (website icon) it sits in the middle of the disc.
  * [mono] draws the picture as a white silhouette on the disc (Nothing style).
  */
-fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boolean, size: Int, adaptive: Boolean, scale: Float = 1f): Bitmap {
+fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boolean, size: Int, adaptive: Boolean, scale: Float = 1f, detail: Float = 0f): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val s = size.toFloat()
@@ -161,7 +181,7 @@ fun linkIcon(title: String, url: String, img: Bitmap?, photo: Boolean, mono: Boo
     p.color = 0xFF1B1B1B.toInt()
     if (adaptive) c.drawRect(0f, 0f, s, s, p) else c.drawCircle(s / 2, s / 2, s / 2, p)
     if (img != null) {
-        val draw = if (mono) monochrome(img) else img
+        val draw = if (mono) monochrome(img, detail) else img
         val box = s * (if (adaptive) (if (mono) 0.42f else 0.40f) else (if (mono) 0.58f else 0.52f)) * scale
         val k = minOf(box / draw.width, box / draw.height)
         val w = draw.width * k; val h = draw.height * k

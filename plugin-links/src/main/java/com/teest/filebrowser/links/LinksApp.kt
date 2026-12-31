@@ -253,10 +253,11 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
     var own by remember { mutableStateOf<Bitmap?>(null) }
     var picking by remember { mutableStateOf(false) }
     var scale by remember { mutableStateOf(1f) }
+    var detail by remember { mutableStateOf(0f) }    // 0 flat silhouette ... 1 detailed
     val saved = remember(url) { LinkStore.find(url) }
     var external by remember { mutableStateOf(saved?.external ?: false) }
     val img = when (source) { 1 -> favicon; 2 -> own; else -> null }
-    val preview = remember(title, source, mono, own, scale) { linkIcon(title, url, img, source == 2, mono, 192, false, scale) }
+    val preview = remember(title, source, mono, own, scale, detail) { linkIcon(title, url, img, source == 2, mono, 192, false, scale, detail) }
     if (picking) ImagePick({ picking = false }) { own = it; source = 2; picking = false }
     AlertDialog(
         onDismissRequest = onDone, title = { Text("Verknüpfung auf Startseite") },
@@ -276,6 +277,12 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
                     Switch(mono, { mono = it })
                     Text("Einfarbig weiß (Nothing-Stil)", style = MaterialTheme.typography.bodyMedium)
                 }
+                if (source != 0 && mono) Column {
+                    Text("Detailgrad", style = MaterialTheme.typography.labelMedium)
+                    Slider(detail, { detail = it }, valueRange = 0f..1f)
+                    Text("Links eine flache Silhouette, rechts bleiben Kanten und Formen im Inneren sichtbar.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Column {
                     Text("Größe des Symbols", style = MaterialTheme.typography.labelMedium)
                     Slider(scale, { scale = it }, valueRange = 0.4f..1.5f)
@@ -290,7 +297,7 @@ private fun ShortcutDialog(title0: String, url: String, favicon: Bitmap?, onDone
         confirmButton = {
             TextButton({
                 val req = Bundle().apply { putString(if (external) "viewUrl" else "url", url) }
-                val icon = linkIcon(title, url, img, source == 2, mono, 432, true, scale)
+                val icon = linkIcon(title, url, img, source == 2, mono, 432, true, scale, detail)
                 val ok = Kit.host.createShortcut(title.ifBlank { host(url) }, icon, req, true)
                 if (!ok) Kit.host.toast("Dein Launcher unterstützt keine Verknüpfungen")
                 else if (source == 2 && own != null && saved != null) LinkStore.saveIcon(saved.id, own!!)
