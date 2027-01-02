@@ -265,7 +265,7 @@ val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
 
 /** Only the pages of a PDF (no bars, no search, no editing) – used by the quick window. Returns false in [onFailed] if it cannot be read. */
 @Composable
-fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onFailed: () -> Unit) {
+fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Unit = {}, onFailed: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember(file) { runCatching { PdfHolder(ctx.applicationContext, file) }.getOrNull() }
     DisposableEffect(holder) { onDispose { holder?.close() } }
@@ -279,7 +279,7 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onFailed: () -> Uni
             VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
                 PdfZoomPage(holder, index, PdfFit.Page, isCurrent = pager.currentPage == index,
                     hits = emptyList(), activeHit = 0, form = null, onFormEdit = {},
-                    edit = edit, editMode = false) { }
+                    edit = edit, editMode = false) { onBg(it) }
             }
         }
     }

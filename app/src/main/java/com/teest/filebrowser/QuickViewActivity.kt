@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -62,6 +63,11 @@ class QuickViewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val settings = SettingsStore(this)
+        // no system transition: the dimming fades in and the sheet slides in by itself
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         val uri = intent?.data
         if (!settings.quickPdf || uri == null) { openInApp(); return }
         enableEdgeToEdge(
@@ -75,7 +81,7 @@ class QuickViewActivity : ComponentActivity() {
                 ThemeMode.Dark -> true
             }
             FileBrowserTheme(dark, settings.style, settings.accent) {
-                QuickSheet(uri, intent?.type, onOpen = { openInApp() }, onClose = { finish(); overridePendingTransition(0, 0) })
+                QuickSheet(uri, intent?.type, settings.glass, onOpen = { openInApp() }, onClose = { finish(); overridePendingTransition(0, 0) })
             }
         }
     }
@@ -93,7 +99,7 @@ class QuickViewActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickSheet(uri: android.net.Uri, mime: String?, onOpen: () -> Unit, onClose: () -> Unit) {
+private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(null) }
@@ -104,14 +110,27 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, onOpen: () -> Unit, 
     }
 
     val enter = remember { Animatable(0f) }   // 0 = below the screen, 1 = shown
+    val dim = remember { Animatable(0f) }     // the dimming fades, it does not travel with the sheet
+    var docBg by remember { mutableStateOf<Color?>(null) }
+    val sheetColor by androidx.compose.animation.animateColorAsState(docBg ?: MaterialTheme.colorScheme.surface, tween(250), label = "quickBg")
+    val activity = ctx as? android.app.Activity
+    val density = LocalDensity.current.density
     val drag = remember { Animatable(0f) }    // finger pull downwards, in px
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { dim.animateTo(1f, tween(300)) }
+    // blur whatever is behind this window (Android 12+), follows the dimming
+    androidx.compose.runtime.SideEffect {
+        if (blur && android.os.Build.VERSION.SDK_INT >= 31) runCatching {
+            activity?.window?.setBackgroundBlurRadius((28 * dim.value * density).toInt())
+        }
+    }
     fun dismiss() {
         if (closing) return
         closing = true
         scope.launch {
             drag.snapTo(0f)
+            launch { dim.animateTo(0f, tween(240)) }
             enter.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
             onClose()
         }
@@ -122,7 +141,7 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, onOpen: () -> Unit, 
     Box(Modifier.fillMaxSize()) {
         // scrim
         Box(Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f * enter.value * (1f - (drag.value / 1600f).coerceIn(0f, 1f))))
+            .background(Color.Black.copy(alpha = 0.5f * dim.value * (1f - (drag.value / 1600f).coerceIn(0f, 1f))))
             .clickable(remember { MutableInteractionSource() }, null) { dismiss() })
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -131,31 +150,19 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, onOpen: () -> Unit, 
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(sheetH)
                     .offset { IntOffset(0, (((1f - enter.value) * hPx * sheetH) + drag.value).roundToInt()) }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
-                color = MaterialTheme.colorScheme.surface,
+                color = sheetColor,
             ) {
                 Column(Modifier.fillMaxSize()) {
-                    // handle: only this strip is pulled down, the pages below scroll on their own
-                    Box(
-                        Modifier.fillMaxWidth().height(36.dp)
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
-                                onDragStopped = { v ->
-                                    if (drag.value > hPx * 0.12f || v > 1400f) dismiss()
-                                    else scope.launch { drag.animateTo(0f, tween(200)) }
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)))
+                            .background((if (sheetColor.luminance() < 0.5f) Color.White else Color.Black).copy(alpha = 0.3f)))
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         val f = file
                         when {
                             failed -> Hint("Das PDF konnte hier nicht angezeigt werden (vielleicht ist es geschützt). Öffne es in der App.")
                             f == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { AppCircularProgress() }
-                            else -> QuickPdfPages(f, Modifier.fillMaxSize()) { failed = true }
+                            else -> QuickPdfPages(f, Modifier.fillMaxSize(), onBg = { docBg = it }) { failed = true }
                         }
                     }
                     Button(
@@ -165,6 +172,20 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, onOpen: () -> Unit, 
                     ) { Text("Öffnen") }
                 }
             }
+            // The pull zone sits still at the sheet's resting top edge (a zone that moves with the sheet would make the
+            // drag jitter, because the finger position is measured relative to the moving zone).
+            Box(
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    .offset(y = maxHeight * (1f - sheetH)).height(48.dp)
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
+                        onDragStopped = { v ->
+                            if (drag.value > hPx * 0.12f || v > 1400f) dismiss()
+                            else scope.launch { drag.animateTo(0f, tween(200)) }
+                        },
+                    ),
+            )
         }
     }
 }
