@@ -116,6 +116,7 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var docBg by remember { mutableStateOf<Color?>(null) }
     LaunchedEffect(uri) {
         val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, mime ?: "application/pdf") }
         // the page colour is known before anything is shown
@@ -126,7 +127,6 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
 
     val enter = remember { Animatable(0f) }   // 0 = below the screen, 1 = shown
     val dim = remember { Animatable(0f) }     // the dimming fades, it does not travel with the sheet
-    var docBg by remember { mutableStateOf<Color?>(null) }
     val sheetColor = docBg ?: MaterialTheme.colorScheme.surface
     val activity = ctx as? android.app.Activity
     val density = LocalDensity.current.density
