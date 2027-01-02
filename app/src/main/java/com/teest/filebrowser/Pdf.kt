@@ -21,6 +21,9 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -308,9 +311,9 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Un
         // search button, top right
         androidx.compose.animation.AnimatedVisibility(!searchOpen, Modifier.align(Alignment.TopEnd),
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-            Surface(Modifier.padding(10.dp).size(44.dp), shape = RoundedCornerShape(50),
-                color = Color.Black.copy(alpha = 0.45f), contentColor = Color.White, onClick = { searchOpen = true }) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Filled.Search, "Suchen") }
+            Box(Modifier.padding(10.dp).size(44.dp).clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.45f)).clickable { searchOpen = true }, Alignment.Center) {
+                Icon(Icons.Filled.Search, "Suchen", tint = Color.White)
             }
         }
         SearchPill(
