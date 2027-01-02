@@ -274,14 +274,51 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Un
     if (holder == null || pageCount == 0) return
     val edit = remember(file) { PdfEditState() }
     val pager = rememberPagerState { pageCount }
+    val vscope = rememberCoroutineScope()
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<PdfHit>>(emptyList()) }
+    var hitIdx by remember { mutableStateOf(0) }
+    var searching by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    fun goHit(i: Int) {
+        if (hits.isEmpty()) return
+        hitIdx = ((i % hits.size) + hits.size) % hits.size
+        vscope.launch { pager.animateScrollToPage(hits[hitIdx].page) }
+    }
+    fun closeSearch() { searchOpen = false; hits = emptyList(); searched = false; query = "" }
+    fun runSearch() {
+        if (query.isBlank()) return
+        vscope.launch {
+            searching = true
+            hits = withContext(Dispatchers.IO) { runCatching { holder.search(query) }.getOrDefault(emptyList()) }
+            searching = false; searched = true
+            goHit(0)
+        }
+    }
     Box(modifier) {
         PagerScrollThumb(pager) {
             VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
+                val pageHits = remember(hits, index) { hits.withIndex().filter { it.value.page == index } }
                 PdfZoomPage(holder, index, PdfFit.Page, isCurrent = pager.currentPage == index,
-                    hits = emptyList(), activeHit = 0, form = null, onFormEdit = {},
+                    hits = pageHits, activeHit = hitIdx, form = null, onFormEdit = {},
                     edit = edit, editMode = false) { onBg(it) }
             }
         }
+        // search button, top right
+        androidx.compose.animation.AnimatedVisibility(!searchOpen, Modifier.align(Alignment.TopEnd),
+            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            Surface(Modifier.padding(10.dp).size(44.dp), shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.45f), contentColor = Color.White, onClick = { searchOpen = true }) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Filled.Search, "Suchen") }
+            }
+        }
+        SearchPill(
+            searchOpen, query, { query = it; searched = false }, { runSearch() },
+            status = when { hits.isNotEmpty() -> "${hitIdx + 1}/${hits.size}"; searched -> "Keine Treffer"; else -> null },
+            statusError = hits.isEmpty() && searched, busy = searching, canNavigate = hits.isNotEmpty(),
+            onPrev = { goHit(hitIdx - 1) }, onNext = { goHit(hitIdx + 1) }, onClose = { closeSearch() },
+        )
     }
 }
 
