@@ -152,12 +152,9 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
                 color = sheetColor,
             ) {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(50))
-                            .background((if (sheetColor.luminance() < 0.5f) Color.White else Color.Black).copy(alpha = 0.3f)))
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                // the pages fill the whole sheet; handle and button float above them
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize()) {
                         val f = file
                         when {
                             failed -> Hint("Das PDF konnte hier nicht angezeigt werden (vielleicht ist es geschützt). Öffne es in der App.")
@@ -165,17 +162,21 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
                             else -> QuickPdfPages(f, Modifier.fillMaxSize(), onBg = { docBg = it }) { failed = true }
                         }
                     }
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50)).background((if (sheetColor.luminance() < 0.5f) Color.White else Color.Black).copy(alpha = 0.35f)))
                     Button(
                         onClick = onOpen,
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
                         shape = RoundedCornerShape(16.dp),
+                        elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
                     ) { Text("Öffnen") }
                 }
             }
             // The pull zone sits still at the sheet's resting top edge (a zone that moves with the sheet would make the
             // drag jitter, because the finger position is measured relative to the moving zone).
             Box(
-                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                Modifier.align(Alignment.TopStart).fillMaxWidth().padding(end = 72.dp)
                     .offset(y = maxHeight * (1f - sheetH)).height(48.dp)
                     .draggable(
                         orientation = Orientation.Vertical,

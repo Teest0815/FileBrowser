@@ -311,7 +311,7 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Un
         // search button, top right
         androidx.compose.animation.AnimatedVisibility(!searchOpen, Modifier.align(Alignment.TopEnd),
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-            Box(Modifier.padding(10.dp).size(44.dp).clip(RoundedCornerShape(50))
+            Box(Modifier.padding(12.dp).size(44.dp).clip(RoundedCornerShape(50))
                 .background(Color.Black.copy(alpha = 0.45f)).clickable { searchOpen = true }, Alignment.Center) {
                 Icon(Icons.Filled.Search, "Suchen", tint = Color.White)
             }

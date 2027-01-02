@@ -40,9 +40,6 @@
         <activity
             android:name=".QuickViewActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:taskAffinity=""
-            android:excludeFromRecents="true"
             android:theme="@style/Theme.FileBrowser.Quick"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout">
             <intent-filter>
