@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -104,6 +105,11 @@ class QuickViewActivity : ComponentActivity() {
         if (!handedOver) finish()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!handedOver) PdfHandoff.clear()
+    }
+
     override fun onStop() {
         super.onStop()
         if (handedOver) { finish(); overridePendingTransition(0, 0) }
@@ -117,6 +123,7 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
     var file by remember { mutableStateOf<File?>(null) }
     var failed by remember { mutableStateOf(false) }
     var docBg by remember { mutableStateOf<Color?>(null) }
+    var pageReady by remember { mutableStateOf(false) }
     LaunchedEffect(uri) {
         val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, mime ?: "application/pdf") }
         // the page colour is known before anything is shown
@@ -133,12 +140,21 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
     val drag = remember { Animatable(0f) }    // finger pull in px: down > 0 dismisses, up < 0 grows the sheet into the full viewer
     var closing by remember { mutableStateOf(false) }
     // the sheet comes in once the file (and with it the page colour) is known
-    LaunchedEffect(file, failed) { if (file != null || failed) enter.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    // ... and only after its first page is rendered (still off screen), so the slide-in itself stays smooth
+    LaunchedEffect(file, failed) {
+        if (file == null && !failed) return@LaunchedEffect
+        if (!failed) kotlinx.coroutines.withTimeoutOrNull(800) { androidx.compose.runtime.snapshotFlow { pageReady }.first { it } }
+        enter.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+    }
     LaunchedEffect(Unit) { dim.animateTo(1f, tween(300)) }
     // blur whatever is behind this window (Android 12+), follows the dimming
+    // (only a few steps: changing the window blur every frame is what makes the opening stutter)
+    val lastBlur = remember { intArrayOf(-1) }
     androidx.compose.runtime.SideEffect {
-        if (blur && android.os.Build.VERSION.SDK_INT >= 31) runCatching {
-            activity?.window?.setBackgroundBlurRadius((10 * dim.value * density).toInt())
+        val step = (dim.value * 5f).toInt()
+        if (blur && android.os.Build.VERSION.SDK_INT >= 31 && step != lastBlur[0]) runCatching {
+            lastBlur[0] = step
+            activity?.window?.setBackgroundBlurRadius((step * 2 * density).toInt())
         }
     }
     fun dismiss() {
@@ -190,7 +206,7 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
                         when {
                             failed -> Hint("Das PDF konnte hier nicht angezeigt werden (vielleicht ist es geschützt). Öffne es in der App.")
                             f == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { AppCircularProgress() }
-                            else -> QuickPdfPages(f, Modifier.fillMaxSize(), onBg = { docBg = it }) { failed = true }
+                            else -> QuickPdfPages(f, Modifier.fillMaxSize(), onBg = { docBg = it; pageReady = true }) { failed = true }
                         }
                     }
                     Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 36.dp, height = 4.dp)

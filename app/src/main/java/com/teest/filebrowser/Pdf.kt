@@ -83,7 +83,19 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+/** The page the quick window was showing, handed to the viewer so the page does not vanish while the viewer renders its own. */
+object PdfHandoff {
+    @Volatile private var key: String? = null
+    @Volatile private var page = -1
+    @Volatile private var bmp: Bitmap? = null
+    fun put(path: String, index: Int, b: Bitmap) { key = path; page = index; bmp = b }
+    fun peek(path: String, index: Int): Bitmap? = if (key == path && page == index) bmp else null
+    fun clear() { key = null; page = -1; bmp = null }
+}
+private val LocalPdfHandoffCapture = androidx.compose.runtime.compositionLocalOf { false }
+
 private class PdfHolder(private val appCtx: android.content.Context, private val file: File) {
+    val filePath: String get() = file.path
     val pfd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     val renderer = PdfRenderer(pfd)
     val mutex = Mutex()
@@ -318,6 +330,7 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Un
             goHit(0)
         }
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPdfHandoffCapture provides true) {
     Box(modifier) {
         PagerScrollThumb(pager) {
             VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
@@ -341,6 +354,7 @@ fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onBg: (Color) -> Un
             statusError = hits.isEmpty() && searched, busy = searching, canNavigate = hits.isNotEmpty(),
             onPrev = { goHit(hitIdx - 1) }, onNext = { goHit(hitIdx + 1) }, onClose = { closeSearch() },
         )
+    }
     }
 }
 
@@ -596,9 +610,15 @@ private fun PdfPageContent(
         value = if (b != null && isCurrent && qrOn) withContext(Dispatchers.Default) { scanQr(b) } else null
     }
     var qrClosed by remember(index) { mutableStateOf(false) }
+    val capture = LocalPdfHandoffCapture.current
+    // in the viewer: the page the quick window showed stands in until the real render is ready
+    val handoff = remember(index) { if (capture) null else PdfHandoff.peek(holder.filePath, index) }
     LaunchedEffect(base, isCurrent) {
         val b = base
-        if (b != null && isCurrent) onBg(withContext(Dispatchers.Default) { edgeColor(b) })
+        if (b != null && isCurrent) {
+            if (capture) PdfHandoff.put(holder.filePath, index, b) else PdfHandoff.clear()
+            onBg(withContext(Dispatchers.Default) { edgeColor(b) })
+        }
     }
 
     fun applyTransform(zoom: Float, pan: Offset, centroid: Offset) {
@@ -722,7 +742,7 @@ private fun PdfPageContent(
                 detectTapGestures(onDoubleTap = { p -> animateTo(if (scale > 1.05f) 1f else 3f, p) })
             },
     ) {
-        if (base == null) AppCircularProgress(Modifier.align(Alignment.Center))
+        if (base == null && handoff == null) AppCircularProgress(Modifier.align(Alignment.Center))
         val nightMode = LocalPdfNight.current
         val nightFilter = remember { android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
             -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))) }
@@ -734,7 +754,7 @@ private fun PdfPageContent(
             val top = h / 2f + offY - ph * s / 2f
             drawIntoCanvas { c ->
                 val nc = c.nativeCanvas
-                base?.let { nc.drawBitmap(it, null, RectF(left, top, left + pw * s, top + ph * s), paint) }
+                (base ?: handoff)?.let { nc.drawBitmap(it, null, RectF(left, top, left + pw * s, top + ph * s), paint) }
                 tile?.let { t ->
                     nc.drawBitmap(
                         t.bmp, null,
