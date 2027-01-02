@@ -77,6 +77,11 @@ class SettingsStore(ctx: Context) {
         private set
     fun chooseLineNumbers(v: Boolean) { lineNumbers = v; prefs.edit().putBoolean("lineNumbers", v).apply() }
 
+    /** PDFs handed over by other apps (WhatsApp …) open in a small sheet from the bottom first */
+    var quickPdf by mutableStateOf(prefs.getBoolean("quickPdf", true))
+        private set
+    fun chooseQuickPdf(v: Boolean) { quickPdf = v; prefs.edit().putBoolean("quickPdf", v).apply() }
+
     var pdfNight by mutableStateOf(prefs.getBoolean("pdfNight", false))
         private set
     fun choosePdfNight(v: Boolean) { pdfNight = v; prefs.edit().putBoolean("pdfNight", v).apply() }
@@ -321,6 +326,7 @@ fun SettingsScreen(state: AppState, recents: RecentStore) {
                 PdfFit.entries.forEach { m ->
                     RadioRow(if (m == PdfFit.Height) "Höhe füllen" else "Ganze Seite zeigen (Standard)", settings.pdfFit == m) { settings.choosePdfFit(m) }
                 }
+                SwitchRow("PDFs von anderen Apps als Fenster", "PDFs aus WhatsApp & Co. erst in einem Fenster von unten zeigen, mit „Öffnen“-Knopf", settings.quickPdf) { settings.chooseQuickPdf(it) }
 
             }
             Group("Dateiliste") {

@@ -263,6 +263,28 @@ private fun edgeColor(b: Bitmap): Color {
 
 val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
 
+/** Only the pages of a PDF (no bars, no search, no editing) – used by the quick window. Returns false in [onFailed] if it cannot be read. */
+@Composable
+fun QuickPdfPages(file: File, modifier: Modifier = Modifier, onFailed: () -> Unit) {
+    val ctx = LocalContext.current
+    val holder = remember(file) { runCatching { PdfHolder(ctx.applicationContext, file) }.getOrNull() }
+    DisposableEffect(holder) { onDispose { holder?.close() } }
+    val pageCount = remember(holder) { runCatching { holder?.renderer?.pageCount ?: 0 }.getOrDefault(0) }
+    LaunchedEffect(holder, pageCount) { if (holder == null || pageCount == 0) onFailed() }
+    if (holder == null || pageCount == 0) return
+    val edit = remember(file) { PdfEditState() }
+    val pager = rememberPagerState { pageCount }
+    Box(modifier) {
+        PagerScrollThumb(pager) {
+            VerticalPager(pager, Modifier.fillMaxSize(), key = { it }) { index ->
+                PdfZoomPage(holder, index, PdfFit.Page, isCurrent = pager.currentPage == index,
+                    hits = emptyList(), activeHit = 0, form = null, onFormEdit = {},
+                    edit = edit, editMode = false) { }
+            }
+        }
+    }
+}
+
 @Composable
 fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
     val ctx = LocalContext.current
