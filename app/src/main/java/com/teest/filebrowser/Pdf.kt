@@ -264,6 +264,25 @@ private fun edgeColor(b: Bitmap): Color {
     return Color(r / n / 255f, g / n / 255f, bl / n / 255f)
 }
 
+/** Page colour from a tiny render of [index], so the viewer knows its background before the first real frame. */
+private fun quickBgOf(r: PdfRenderer, index: Int): Color? = runCatching {
+    r.openPage(index.coerceIn(0, (r.pageCount - 1).coerceAtLeast(0))).use { p ->
+        val w = 64
+        val h = (w * p.height / p.width.toFloat()).toInt().coerceIn(16, 256)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.eraseColor(AColor.WHITE)
+        p.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        edgeColor(out)
+    }
+}.getOrNull()
+
+/** Same for a file that is not open yet (null if it cannot be read, e.g. password protected). */
+fun pdfQuickBg(file: File, page: Int = 0): Color? = runCatching {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+        PdfRenderer(pfd).use { quickBgOf(it, page) }
+    }
+}.getOrNull()
+
 val LocalPdfNight = androidx.compose.runtime.compositionLocalOf { false }
 
 /** Only the pages of a PDF (no bars, no search, no editing) – used by the quick window. Returns false in [onFailed] if it cannot be read. */
@@ -344,7 +363,8 @@ fun PdfViewerInner(state: AppState, file: File, origin: File = file) {
 
     var night by remember { mutableStateOf(state.settings.pdfNight) }
     val backdrop = rememberGlassBackdrop() // what the page number and the save button blur
-    var docBg by remember { mutableStateOf<Color?>(null) }
+    // known right away (tiny render of the first page), so the screen never starts black and then turns white
+    var docBg by remember(holder) { mutableStateOf<Color?>(holder?.let { quickBgOf(it.renderer, PdfMemory.lastPage(ctx, origin)) }) }
     val bg by animateColorAsState(
         docBg?.let { if (night) Color(1f - it.red, 1f - it.green, 1f - it.blue) else it }
             ?: if (night) Color(0xFF121212) else MaterialTheme.colorScheme.background, tween(300), label = "pdfBg")

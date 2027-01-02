@@ -22,6 +22,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -245,6 +246,8 @@ open class MainActivity : ComponentActivity() {
         PluginManager.activity = this
         val settings = SettingsStore(this)
         enableEdgeToEdge()
+        // handed over from the quick PDF window: start in the page colour instead of flashing the theme
+        intent?.takeIf { it.hasExtra("quickBg") }?.let { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(it.getIntExtra("quickBg", 0))) }
         if (intent?.action == Intent.ACTION_VIEW || intent?.action == ACTION_OPEN_SHORTCUT || intent?.action == ACTION_OPEN_GALLERY || intent?.action == ACTION_OPEN_PLUGIN || intent?.hasExtra("openPlugin") == true) incoming = intent
         setContent {
             val dark = when (settings.themeMode) {
@@ -361,6 +364,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     val state = remember { AppState(ctx, settings).also { st -> st.exit = { ctx.findActivity()?.finish() } } }
     var opening by remember { mutableStateOf(incoming != null) }
+    val handoffBg = remember { incoming?.takeIf { it.hasExtra("quickBg") }?.let { Color(it.getIntExtra("quickBg", 0)) } }
     val recents = remember { RecentStore(ctx) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -390,7 +394,11 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
                 else { openFile(ctx, state, recents, f); state.fromExternal = true; state.shortcutOpen = true }
             } else toast(ctx, "Datei nicht mehr vorhanden")
         } else if (uri != null) {
-            val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
+            // the quick PDF window already copied the file: only accept that from our own cache
+            val quick = i.getStringExtra("quickFile")?.let { File(it) }?.takeIf {
+                runCatching { it.exists() && it.canonicalPath.startsWith(File(ctx.cacheDir, "incoming").canonicalPath + File.separator) }.getOrDefault(false)
+            }
+            val f = quick ?: withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, i.type) }
             val supported = f != null && kindOf(f) != Kind.Unknown
             if (f != null && supported) {
                 state.stack.clear(); state.selected.clear(); state.tab = 0
@@ -496,7 +504,7 @@ fun App(settings: SettingsStore, incoming: Intent?, onConsumed: () -> Unit) {
         val dest = Dest(state.stack.size, top, state.tab)
         val onMenu: () -> Unit = { scope.launch { drawerState.open() } }
         if (opening && top == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppCircularProgress() }
+            Box(Modifier.fillMaxSize().background(handoffBg ?: Color.Transparent), contentAlignment = Alignment.Center) { if (handoffBg == null) AppCircularProgress() }
             return@ModalNavigationDrawer
         }
         DisposableEffect(Unit) {

@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -81,43 +83,57 @@ class QuickViewActivity : ComponentActivity() {
                 ThemeMode.Dark -> true
             }
             FileBrowserTheme(dark, settings.style, settings.accent) {
-                QuickSheet(uri, intent?.type, settings.glass, onOpen = { openInApp() }, onClose = { finish(); overridePendingTransition(0, 0) })
+                QuickSheet(uri, intent?.type, settings.glass, onOpen = { f, bg -> openInApp(f, bg) }, onClose = { finish(); overridePendingTransition(0, 0) })
             }
         }
     }
 
     /** hands the very same intent (and the read permission for its content:// uri) to the full app */
-    private fun openInApp() {
+    private var handedOver = false
+
+    private fun openInApp(file: File? = null, bg: Color? = null) {
         val i = Intent(intent).apply {
             setClass(this@QuickViewActivity, MainActivity::class.java)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            file?.let { putExtra("quickFile", it.path) }
+            bg?.let { putExtra("quickBg", it.toArgb()) }
         }
-        runCatching { startActivity(i) }
-        finish()
+        handedOver = runCatching { startActivity(i) }.isSuccess
         overridePendingTransition(0, 0)
+        // stay on screen until the app covers us, so nothing from the app underneath flashes in between
+        if (!handedOver) finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (handedOver) { finish(); overridePendingTransition(0, 0) }
     }
 }
 
 @Composable
-private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpen: (File?, Color?) -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(uri) {
-        file = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, mime ?: "application/pdf") }
-        if (file == null) failed = true
+        val f = withContext(Dispatchers.IO) { resolveIncoming(ctx, uri, mime ?: "application/pdf") }
+        // the page colour is known before anything is shown
+        if (f != null) docBg = withContext(Dispatchers.IO) { pdfQuickBg(f) }
+        file = f
+        if (f == null) failed = true
     }
 
     val enter = remember { Animatable(0f) }   // 0 = below the screen, 1 = shown
     val dim = remember { Animatable(0f) }     // the dimming fades, it does not travel with the sheet
     var docBg by remember { mutableStateOf<Color?>(null) }
-    val sheetColor by androidx.compose.animation.animateColorAsState(docBg ?: MaterialTheme.colorScheme.surface, tween(250), label = "quickBg")
+    val sheetColor = docBg ?: MaterialTheme.colorScheme.surface
     val activity = ctx as? android.app.Activity
     val density = LocalDensity.current.density
-    val drag = remember { Animatable(0f) }    // finger pull downwards, in px
+    val drag = remember { Animatable(0f) }    // finger pull in px: down > 0 dismisses, up < 0 grows the sheet into the full viewer
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { enter.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    // the sheet comes in once the file (and with it the page colour) is known
+    LaunchedEffect(file, failed) { if (file != null || failed) enter.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
     LaunchedEffect(Unit) { dim.animateTo(1f, tween(300)) }
     // blur whatever is behind this window (Android 12+), follows the dimming
     androidx.compose.runtime.SideEffect {
@@ -141,15 +157,30 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
     Box(Modifier.fillMaxSize()) {
         // scrim
         Box(Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f * dim.value * (1f - (drag.value / 1600f).coerceIn(0f, 1f))))
+            .background(Color.Black.copy(alpha = 0.5f * dim.value * (1f - (drag.value.coerceAtLeast(0f) / 1600f).coerceIn(0f, 1f))))
             .clickable(remember { MutableInteractionSource() }, null) { dismiss() })
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val hPx = with(LocalDensity.current) { maxHeight.toPx() }
+            val dens = LocalDensity.current
+            val hPx = with(dens) { maxHeight.toPx() }
+            val maxUp = hPx * (1f - sheetH)
+            val up = (-drag.value).coerceAtLeast(0f)
+            val down = drag.value.coerceAtLeast(0f)
+            val grow = (up / maxUp).coerceIn(0f, 1f)          // 0 = sheet, 1 = full screen
+            // morph: the sheet grows to full height and loses its rounded corners, then the app takes over
+            fun expand() {
+                if (closing) return
+                closing = true
+                scope.launch {
+                    drag.animateTo(-maxUp, tween(260, easing = FastOutSlowInEasing))
+                    onOpen(file, docBg)
+                }
+            }
             Surface(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(sheetH)
-                    .offset { IntOffset(0, (((1f - enter.value) * hPx * sheetH) + drag.value).roundToInt()) }
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height(with(dens) { (hPx * sheetH + up).toDp() })
+                    .offset { IntOffset(0, (((1f - enter.value) * hPx * sheetH) + down).roundToInt()) }
+                    .clip(RoundedCornerShape(topStart = (28f * (1f - grow)).dp, topEnd = (28f * (1f - grow)).dp)),
                 color = sheetColor,
             ) {
                 // the pages fill the whole sheet; handle and button float above them
@@ -163,11 +194,13 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
                         }
                     }
                     Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 36.dp, height = 4.dp)
+                        .graphicsLayer { alpha = 1f - grow }
                         .clip(RoundedCornerShape(50)).background((if (sheetColor.luminance() < 0.5f) Color.White else Color.Black).copy(alpha = 0.35f)))
                     Button(
-                        onClick = onOpen,
+                        onClick = { expand() },
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp)
+                            .graphicsLayer { alpha = 1f - grow },
                         shape = RoundedCornerShape(16.dp),
                         elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
                     ) { Text("Öffnen") }
@@ -180,10 +213,13 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
                     .offset(y = maxHeight * (1f - sheetH)).height(48.dp)
                     .draggable(
                         orientation = Orientation.Vertical,
-                        state = rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
+                        state = rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceIn(-maxUp, hPx)) } },
                         onDragStopped = { v ->
-                            if (drag.value > hPx * 0.12f || v > 1400f) dismiss()
-                            else scope.launch { drag.animateTo(0f, tween(200)) }
+                            when {
+                                drag.value > hPx * 0.12f || v > 1400f -> dismiss()
+                                -drag.value > maxUp * 0.3f || v < -1400f -> expand()
+                                else -> scope.launch { drag.animateTo(0f, tween(200)) }
+                            }
                         },
                     ),
             )
