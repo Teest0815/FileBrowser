@@ -122,16 +122,16 @@ private fun QuickSheet(uri: android.net.Uri, mime: String?, blur: Boolean, onOpe
     // blur whatever is behind this window (Android 12+), follows the dimming
     androidx.compose.runtime.SideEffect {
         if (blur && android.os.Build.VERSION.SDK_INT >= 31) runCatching {
-            activity?.window?.setBackgroundBlurRadius((28 * dim.value * density).toInt())
+            activity?.window?.setBackgroundBlurRadius((10 * dim.value * density).toInt())
         }
     }
     fun dismiss() {
         if (closing) return
         closing = true
         scope.launch {
-            drag.snapTo(0f)
+            // carry on from where the finger let go: no jump back to the start
             launch { dim.animateTo(0f, tween(240)) }
-            enter.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+            drag.animateTo(ctx.resources.displayMetrics.heightPixels.toFloat(), tween(240, easing = FastOutSlowInEasing))
             onClose()
         }
     }
